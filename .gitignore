@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+*.tsbuildinfo
+
+# Caches
+.vite/
+.eslintcache
+coverage/
+
+# Raw PolyCAM exports (large, not privacy-checked; commit only the compressed, checked model)
+scans/raw/
+
+# Secrets
+.env*
+
+# OS / editors
+.DS_Store
+*.swp
+.vscode/
+.idea/
+
+# Agent handoffs
+.handoff/
