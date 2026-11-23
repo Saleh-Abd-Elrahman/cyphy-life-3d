@@ -1,30 +1,173 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
+import projectsData from './projects.json';
+import {
+  IDLE_CYCLE_MS, IDLE_TIMEOUT_MS, createIdle, formatPoint, parseParams, projectContent, type Project,
+} from './ui';
 
-// Units are metres, y up, origin at the room's floor centre, so hotspot coordinates
-// carry over once the PolyCAM scan replaces the placeholder.
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-document.body.appendChild(renderer.domElement);
+const projects = projectsData as Project[];
+const params = parseParams(location.search, projects.map((p) => p.id));
+const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
+const viewLink = $<HTMLAnchorElement>('#view-link');
+const list = $('#list');
+const panel = $<HTMLDialogElement>('#panel');
 
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x111111);
-scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 2));
-const sun = new THREE.DirectionalLight(0xffffff, 1.5);
-sun.position.set(5, 10, 5);
-scene.add(sun);
+// Plain list: always in the page. Visually hidden in the 3D view, where screen readers still get it.
+for (const p of projects) {
+  const li = document.createElement('li');
+  li.append(projectContent(p, 'h2'));
+  list.querySelector('ul')!.append(li);
+}
 
-const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 200);
-camera.position.set(0, 12, 16);
+const renderer = params.list ? null : tryWebGL();
+if (renderer) init3D(renderer);
+else showList(!params.list);
 
-const controls = new OrbitControls(camera, renderer.domElement);
-controls.target.set(0, 1, 0);
-controls.enableDamping = true;
-controls.minDistance = 2;
-controls.maxDistance = 40;
-controls.maxPolarAngle = Math.PI / 2 - 0.05;
+function tryWebGL(): THREE.WebGLRenderer | null {
+  try {
+    return new THREE.WebGLRenderer({ antialias: true });
+  } catch {
+    return null;
+  }
+}
 
-scene.add(placeholderLab());
+function showList(noWebGL: boolean) {
+  list.classList.remove('sr-only');
+  viewLink.textContent = '3D view';
+  viewLink.href = location.pathname;
+  viewLink.hidden = noWebGL;
+}
+
+/** Opens the project panel: modal for a user's choice, non-modal (no backdrop) while idle. */
+function openPanel(p: Project, modal = true) {
+  $('#panel-body').replaceChildren(projectContent(p, 'h2', 'panel-title'));
+  if (!panel.open) {
+    if (modal) panel.showModal();
+    else panel.show();
+  }
+}
+panel.querySelector('.close')!.addEventListener('click', () => panel.close());
+panel.addEventListener('click', (e) => {
+  if (e.target === panel) panel.close(); // tap on the backdrop
+});
+
+function init3D(renderer: THREE.WebGLRenderer) {
+  document.body.classList.add('scene');
+  // Keep the hidden list's links out of the Tab order; the hotspots are the keyboard path here.
+  list.querySelectorAll('a').forEach((a) => (a.tabIndex = -1));
+
+  // Units are metres, y up, origin at the room's floor centre, so hotspot coordinates
+  // carry over once the PolyCAM scan replaces the placeholder.
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  document.body.prepend(renderer.domElement);
+  const labels = new CSS2DRenderer();
+  labels.domElement.id = 'labels';
+  renderer.domElement.after(labels.domElement);
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x111111);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 2));
+  const sun = new THREE.DirectionalLight(0xffffff, 1.5);
+  sun.position.set(5, 10, 5);
+  scene.add(sun);
+
+  const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 200);
+  camera.position.set(0, 12, 16);
+
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.target.set(0, 1, 0);
+  controls.enableDamping = true;
+  controls.minDistance = 2;
+  controls.maxDistance = 40;
+  controls.maxPolarAngle = Math.PI / 2 - 0.05;
+  controls.autoRotateSpeed = 0.5;
+
+  const lab = placeholderLab();
+  scene.add(lab);
+
+  for (const p of projects) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'hotspot';
+    b.title = p.name;
+    b.setAttribute('aria-label', p.name);
+    b.addEventListener('click', () => openPanel(p));
+    const marker = new CSS2DObject(b);
+    marker.position.fromArray(p.hotspot);
+    scene.add(marker);
+  }
+
+  // Edit mode: click (not drag) the model to get the hit point in metres.
+  const readout = $('#edit-readout');
+  let editing = false;
+  const setEditing = (on: boolean) => {
+    editing = on;
+    readout.hidden = !on;
+    readout.textContent = 'EDIT MODE: click the model';
+  };
+  setEditing(params.edit);
+  window.addEventListener('keydown', (e) => {
+    if (e.key.toLowerCase() === 'e' && !e.ctrlKey && !e.metaKey && !e.altKey && !panel.open) setEditing(!editing);
+  });
+  const raycaster = new THREE.Raycaster();
+  let down = { x: 0, y: 0 };
+  renderer.domElement.addEventListener('pointerdown', (e) => (down = { x: e.clientX, y: e.clientY }));
+  renderer.domElement.addEventListener('pointerup', (e) => {
+    if (!editing || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) return;
+    const ndc = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+    raycaster.setFromCamera(ndc, camera);
+    const hit = raycaster.intersectObject(lab, true)[0];
+    if (!hit) return;
+    readout.textContent = formatPoint(hit.point);
+    console.log(readout.textContent);
+  });
+
+  // Idle mode for the lab screen: slow orbit (unless reduced motion) and cycle the panels.
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  let idleOpened = false;
+  const idle = createIdle({
+    timeoutMs: IDLE_TIMEOUT_MS,
+    cycleMs: IDLE_CYCLE_MS,
+    count: projects.length,
+    onStart: () => (controls.autoRotate = !reducedMotion.matches),
+    onShow: (i) => {
+      openPanel(projects[i], false);
+      idleOpened = true;
+    },
+    onStop: () => {
+      controls.autoRotate = false;
+      if (idleOpened) panel.close();
+      idleOpened = false;
+    },
+  });
+  for (const type of ['pointerdown', 'pointermove', 'wheel', 'keydown', 'touchstart']) {
+    window.addEventListener(type, idle.poke, { capture: true, passive: true });
+  }
+
+  const resize = () => {
+    renderer.setSize(innerWidth, innerHeight);
+    labels.setSize(innerWidth, innerHeight);
+    camera.aspect = innerWidth / innerHeight;
+    camera.fov = camera.aspect < 1 ? 70 : 50; // portrait phones need a wider view
+    camera.updateProjectionMatrix();
+  };
+  window.addEventListener('resize', resize);
+  resize();
+  // Start far enough back that the room's 20 m width fits on screen.
+  const halfWidth = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect;
+  const dist = THREE.MathUtils.clamp(11 / halfWidth, 20, controls.maxDistance);
+  camera.position.sub(controls.target).setLength(dist).add(controls.target);
+
+  const deepLinked = projects.find((p) => p.id === params.project);
+  if (deepLinked) openPanel(deepLinked);
+
+  renderer.setAnimationLoop(() => {
+    controls.update();
+    renderer.render(scene, camera);
+    labels.render(scene, camera);
+  });
+}
 
 function placeholderLab(): THREE.Group {
   const lab = new THREE.Group();
@@ -62,17 +205,3 @@ function placeholderLab(): THREE.Group {
   });
   return lab;
 }
-
-function resize() {
-  const w = window.innerWidth, h = window.innerHeight;
-  renderer.setSize(w, h);
-  camera.aspect = w / h;
-  camera.updateProjectionMatrix();
-}
-window.addEventListener('resize', resize);
-resize();
-
-renderer.setAnimationLoop(() => {
-  controls.update();
-  renderer.render(scene, camera);
-});
