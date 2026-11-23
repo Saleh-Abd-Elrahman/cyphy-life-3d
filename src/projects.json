@@ -1,0 +1,21 @@
+[
+  {
+    "id": "quadruped-gait",
+    "name": "Quadruped Gait Learning",
+    "blurb": "Placeholder: a four-legged robot learning to walk over rough ground.",
+    "hotspot": [-6, 0.5, -2],
+    "links": {
+      "github": { "label": "Code", "url": "https://github.com/example/quadruped-gait" },
+      "video": { "label": "Demo video", "url": "https://www.youtube.com/watch?v=example" }
+    }
+  },
+  {
+    "id": "arm-manipulation",
+    "name": "Arm Manipulation",
+    "blurb": "Placeholder: a robot arm picking and placing everyday objects.",
+    "hotspot": [0, 0.5, 1],
+    "links": {
+      "publication": { "label": "Paper", "url": "https://arxiv.org/abs/0000.00000" }
+    }
+  }
+]
