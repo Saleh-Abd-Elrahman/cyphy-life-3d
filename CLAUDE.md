@@ -38,11 +38,14 @@ in the lab. Solo repo.
 6. The published scan has passed the privacy check.
 
 ## Commands
-- install: **TBD**
-- dev: **TBD**
-- test: **TBD**
-- build: **TBD**
+- install: `npm install`
+- dev: `npm run dev`
+- test: `npm test` (Vitest: projects.json schema, unique ids, https links)
+- lint / typecheck: `npm run lint` · `npm run typecheck`
+- build: `npm run build` → `dist/` (`npm run preview` to serve it)
 - deploy: **TBD** (hosting not decided)
 
 ## Current state
 - 2026-11-23: created, not scaffolded.
+- 2026-11-23: scaffolded (5f0b78f). Placeholder 20 × 10 m lab with 0.5 m robot boxes, orbit and zoom,
+  2 dummy projects. Next: hotspots and panel (job 2). Build warns the bundle is over 500 kB (three.js).
