@@ -25,6 +25,12 @@ scans/raw/
 # Agent handoffs
 .handoff/
 
-# Processed scan: commit only after it passes the privacy check (faces, whiteboards, monitors, papers),
-# then remove this line. Made by `npm run scan`.
-public/lab.glb
+# Processed scan (`npm run scan`): a local tracing reference only, never committed or shipped.
+scans/lab.glb
+
+# Output of the paprika3d test tool
+paprika3d/
+geo.js
+
+# Python
+__pycache__/

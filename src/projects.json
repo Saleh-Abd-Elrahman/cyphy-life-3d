@@ -1,21 +1,220 @@
 [
   {
-    "id": "quadruped-gait",
-    "name": "Quadruped Gait Learning",
-    "blurb": "Placeholder: a four-legged robot learning to walk over rough ground.",
-    "hotspot": [-6, 0.5, -2],
+    "id": "puppet",
+    "name": "PUPPET: Physical-Unified Platform for Presence, Embodiment, and Teleoperation",
+    "date": "11-2026",
+    "blurb": "PUPPET is a cyber-physical framework for remote robotics experimentation that connects a physical laboratory to a continuously synchronized VR replica of the robot, surrounding environment, and task objects.",
     "links": {
-      "github": { "label": "Code", "url": "https://github.com/example/quadruped-gait" },
-      "video": { "label": "Demo video", "url": "https://www.youtube.com/watch?v=example" }
+      "page": {
+        "label": "Project page",
+        "url": "https://puppet.cyphy.life/"
+      },
+      "publication": {
+        "label": "Pre-print",
+        "url": "https://arxiv.org/abs/2611.26350"
+      },
+      "github": {
+        "label": "Code",
+        "url": "https://github.com/IERoboticsAILab/PUPPET"
+      },
+      "video": {
+        "label": "Video",
+        "url": "https://www.youtube.com/watch?v=4gtnZbClshc"
+      }
+    },
+    "media": {
+      "type": "image",
+      "url": "https://cyphy.life/media/filer_public/08/69/086982b7-a8e2-4bed-ab65-a1561ada3a4e/gifpuppet-ezgifcom-optimize.gif"
+    },
+    "robot": {
+      "position": [
+        -5.0,
+        0,
+        -2.95
+      ],
+      "rotation": 35,
+      "shape": "tiago",
+      "model": "tiago.glb"
     }
   },
   {
-    "id": "arm-manipulation",
-    "name": "Arm Manipulation",
-    "blurb": "Placeholder: a robot arm picking and placing everyday objects.",
-    "hotspot": [0, 0.5, 1],
+    "id": "alfred",
+    "name": "Alfred: Robotic Study Companion",
+    "date": "10-2025",
+    "blurb": "AIfred is a robotic arm with a built-in projector that helps you interact with digital information in a natural, hands-on way.",
     "links": {
-      "publication": { "label": "Paper", "url": "https://arxiv.org/abs/0000.00000" }
+      "page": {
+        "label": "Project page",
+        "url": "https://aifred.cyphy.life/"
+      },
+      "publication": {
+        "label": "Pre-print",
+        "url": "https://arxiv.org/abs/2609.38737"
+      },
+      "github": {
+        "label": "Code",
+        "url": "https://github.com/IERoboticsAILab/AIfred"
+      },
+      "video": {
+        "label": "Video",
+        "url": "https://www.youtube.com/watch?v=713YKEyMPpI"
+      }
+    },
+    "media": {
+      "type": "image",
+      "url": "https://cyphy.life/media/filer_public/3c/f3/3cf37fa2-7323-4e6a-8fad-935fd4e0dbb3/aifredprojectgif.gif"
+    },
+    "robot": {
+      "position": [
+        -6.2,
+        0,
+        -7.3
+      ],
+      "shape": "alfred-desk"
+    }
+  },
+  {
+    "id": "rodeo",
+    "name": "RODEO: RObotic DEcentralized Organization",
+    "date": "04-2026",
+    "blurb": "RODEO explores how robots could work more independently while still remaining transparent and accountable.",
+    "links": {
+      "page": {
+        "label": "Project page",
+        "url": "https://rodeo.cyphy.life/"
+      },
+      "publication": {
+        "label": "Publication",
+        "url": "https://ieeexplore.ieee.org/document/11696135"
+      },
+      "preprint": {
+        "label": "Pre-print",
+        "url": "https://arxiv.org/pdf/2603.06058"
+      },
+      "github": {
+        "label": "Code",
+        "url": "https://github.com/IERoboticsAILab/RODEO"
+      },
+      "video": {
+        "label": "Video",
+        "url": "https://www.youtube.com/watch?v=L5voOWKFLzk"
+      }
+    },
+    "media": {
+      "type": "image",
+      "url": "https://cyphy.life/media/filer_public/6f/cc/6fcc056d-f9d9-48bb-996c-eca10e7d483f/rodeo.gif"
+    },
+    "robot": {
+      "position": [
+        -1.3,
+        0,
+        -3.3
+      ],
+      "rotation": -60,
+      "shape": "rodeo",
+      "model": "rodeo.glb"
+    }
+  },
+  {
+    "id": "djesthesia",
+    "name": "DJESTHESIA: Tangible Multimedia for DJs",
+    "date": "04-2025",
+    "blurb": "DJESTHESIA is a research project that uses tangible interaction to craft real-time audiovisual multimedia, blending sound, visuals, and gestures into a unified live performance.",
+    "links": {
+      "publication": {
+        "label": "Publication",
+        "url": "https://dl.acm.org/doi/10.1145/3721243.3735980"
+      },
+      "preprint": {
+        "label": "Pre-print",
+        "url": "https://dl.acm.org/doi/epdf/10.1145/3721243.3735980"
+      },
+      "github": {
+        "label": "Code",
+        "url": "https://github.com/IERoboticsAILab/djesthesia"
+      },
+      "video": {
+        "label": "Video",
+        "url": "https://www.youtube.com/watch?v=Y5tWjAqEkEU"
+      }
+    },
+    "media": {
+      "type": "image",
+      "url": "https://cyphy.life/media/filer_public/6e/56/6e56a354-f8c6-484a-b179-491370b478c5/djesthesia.gif"
+    },
+    "robot": {
+      "position": [
+        -6.6,
+        0,
+        0.6
+      ],
+      "rotation": 90,
+      "shape": "dj-booth"
+    }
+  },
+  {
+    "id": "itrash",
+    "name": "iTrash: Incentivized Token Rewards for Automated Sorting and Handling",
+    "date": "11-2024",
+    "blurb": "iTrash is an intelligent trashcan that aims to improve recycling rates in small spaces.",
+    "links": {
+      "publication": {
+        "label": "Pre-print",
+        "url": "https://arxiv.org/pdf/2502.18161"
+      },
+      "github": {
+        "label": "Code",
+        "url": "https://github.com/IERoboticsAILab/iTrash"
+      },
+      "video": {
+        "label": "Video",
+        "url": "https://www.youtube.com/watch?v=sdrd5JMhjsk"
+      }
+    },
+    "media": {
+      "type": "image",
+      "url": "https://cyphy.life/media/filer_public/94/67/9467b412-54b6-4820-a086-0fee334c4071/itrash.gif"
+    },
+    "robot": {
+      "position": [
+        -2.0,
+        0,
+        -1.08
+      ],
+      "rotation": 20,
+      "shape": "itrash"
+    }
+  },
+  {
+    "id": "game",
+    "name": "GAME: GrAspable Media Entertainment",
+    "date": "11-2024",
+    "blurb": "GAME (GrAspable Media Entertainment) is an innovative project that enables users to physically interact with digital gaming elements, bridging the gap between the physical and virtual worlds.",
+    "links": {
+      "publication": {
+        "label": "Pre-print",
+        "url": "https://hal.science/hal-04926371v1/document"
+      },
+      "github": {
+        "label": "Code",
+        "url": "https://github.com/IERoboticsAILab/GAME"
+      },
+      "video": {
+        "label": "Video",
+        "url": "https://www.youtube.com/watch?v=o1hVKjgDzAk"
+      }
+    },
+    "media": {
+      "type": "image",
+      "url": "https://cyphy.life/media/filer_public/5b/a3/5ba35131-382d-49da-a92d-fa6271ad9783/game.gif"
+    },
+    "robot": {
+      "position": [
+        -2.52,
+        0,
+        -5.11
+      ],
+      "shape": "game-table"
     }
   }
 ]

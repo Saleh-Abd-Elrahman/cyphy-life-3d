@@ -1,0 +1,390 @@
+import * as THREE from 'three';
+
+// Code-built models of the lab's hardware, at real size in metres: base on y = 0, centred on x = z = 0,
+// front facing +z. Each is solids (drawn as edges + silhouette) plus `wires`, extra line work for cables,
+// rollers and markings that would be noise as geometry. Proportions come from the project images on
+// cyphy.life and manufacturer datasheets where known; see CREDITS.md.
+
+import type { RobotShape } from './ui';
+
+/** `crease`: edge angle in degrees; CAD uses a higher one so tessellation facets don't show as dashes. */
+export type ModelParts = { solids: THREE.BufferGeometry[]; wires: number[]; crease?: number; cad?: CadSlot[] };
+
+/**
+ * An official CAD model mounted in a code-built setup (e.g. ALFRED's arm on its desk). The file is
+ * placed as exported (its own origin, not recentred) at `position`, turned `rotation` degrees.
+ * `withCad` is drawn alongside it in the same frame (parts the CAD file lacks); `fallback` is drawn
+ * instead of both, in the setup's frame, when the file is missing.
+ */
+export type CadSlot = {
+  file: string;
+  position: [number, number, number];
+  rotation?: number;
+  withCad?: ModelParts;
+  fallback: ModelParts;
+};
+
+type V3 = THREE.Vector3;
+const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+const UP = v(0, 1, 0);
+
+/** Box of size w × h × d standing on y0, centred on (x, z). */
+const box = (w: number, h: number, d: number, x = 0, y0 = 0, z = 0) =>
+  new THREE.BoxGeometry(w, h, d).translate(x, y0 + h / 2, z);
+
+/** Vertical cylinder standing on y0. */
+const cyl = (r: number, h: number, x = 0, y0 = 0, z = 0, seg = 20, rTop = r) =>
+  new THREE.CylinderGeometry(rTop, r, h, seg).translate(x, y0 + h / 2, z);
+
+/** Cylinder of radius r centred on c, its axis along `axis`, length len. */
+const axle = (c: V3, axis: V3, r: number, len: number, seg = 20) =>
+  new THREE.CylinderGeometry(r, r, len, seg)
+    .applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, axis.clone().normalize()))
+    .translate(c.x, c.y, c.z);
+
+/** Box-section link from a to b, w wide and d deep. */
+const link = (a: V3, b: V3, w: number, d = w) => {
+  const dir = b.clone().sub(a);
+  const mid = a.clone().add(b).multiplyScalar(0.5);
+  return new THREE.BoxGeometry(w, dir.length(), d)
+    .applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, dir.normalize()))
+    .translate(mid.x, mid.y, mid.z);
+};
+
+/** Round rod from a to b: smooth enough that only its outline is drawn, not its facets. */
+const rod = (a: V3, b: V3, r: number) => axle(a.clone().add(b).multiplyScalar(0.5), b.clone().sub(a), r, a.distanceTo(b), 18);
+
+/** Low-poly ball (tracking markers): reads as a small round dot. */
+const ball = (r: number, c: V3) => new THREE.IcosahedronGeometry(r, 0).translate(c.x, c.y, c.z);
+
+/** Polyline as line segments. */
+const wire = (points: number[][]) => points.slice(1).flatMap((p, i) => [...points[i], ...p]);
+
+/** Circle drawn as line work on a horizontal surface. */
+const circle = (cx: number, y: number, cz: number, r: number, seg = 32) =>
+  wire(Array.from({ length: seg + 1 }, (_, i) => [cx + r * Math.cos((i / seg) * 2 * Math.PI), y, cz + r * Math.sin((i / seg) * 2 * Math.PI)]));
+
+/** Rectangle drawn as line work on a horizontal surface. */
+const rect = (x0: number, z0: number, x1: number, z1: number, y: number) =>
+  wire([[x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1], [x0, y, z0]]);
+
+/** Table: top, four legs and an apron, like the lab's white tables. */
+function table(w: number, d: number, h = 0.74, x = 0, z = 0): THREE.BufferGeometry[] {
+  const t = 0.03;
+  const leg = 0.04;
+  const ix = w / 2 - 0.06;
+  const iz = d / 2 - 0.06;
+  return [
+    box(w, t, d, x, h - t, z),
+    box(w - 0.16, 0.06, 0.02, x, h - t - 0.06, z + iz), // aprons
+    box(w - 0.16, 0.06, 0.02, x, h - t - 0.06, z - iz),
+    ...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => box(leg, h - t, leg, x + sx * ix, 0, z + sz * iz))),
+  ];
+}
+
+/** Desk on two T-legs (sit-stand desk, as in the ALFRED images). */
+function desk(w: number, d: number, h = 0.74): THREE.BufferGeometry[] {
+  const parts = [box(w, 0.03, d, 0, h - 0.03, 0)];
+  for (const sx of [-1, 1]) {
+    const x = sx * (w / 2 - 0.12);
+    parts.push(box(0.07, h - 0.1, 0.07, x, 0.03, 0)); // column
+    parts.push(box(0.05, 0.04, d - 0.08, x, h - 0.07, 0)); // top bracket
+    parts.push(box(0.07, 0.03, d - 0.05, x, 0, 0)); // foot
+  }
+  parts.push(box(w - 0.3, 0.05, 0.03, 0, h - 0.1, -d / 2 + 0.12)); // crossbar
+  return parts;
+}
+
+/** OptiTrack-style motion-capture camera (Prime series body ≈ 126 × 126 × 88 mm) on a tripod. */
+function mocapCamera(x: number, z: number, aimAt: V3, mast = 1.9): ModelParts {
+  const head = v(x, mast + 0.08, z);
+  const dir = aimAt.clone().sub(head).normalize();
+  const body = new THREE.BoxGeometry(0.126, 0.126, 0.088)
+    .lookAt(dir)
+    .translate(head.x, head.y, head.z);
+  const lens = axle(head.clone().addScaledVector(dir, 0.06), dir, 0.035, 0.035, 16);
+  const ring = axle(head.clone().addScaledVector(dir, 0.08), dir, 0.05, 0.008, 20);
+  const solids = [body, lens, ring, cyl(0.012, mast - 0.35, x, 0.35, z, 18), cyl(0.02, 0.05, x, mast, z, 18)];
+  const wires: number[] = [];
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * 2 * Math.PI;
+    solids.push(rod(v(x, 0.4, z), v(x + 0.38 * Math.cos(a), 0, z + 0.38 * Math.sin(a)), 0.009));
+  }
+  wires.push(...wire([[x, mast, z], [x + 0.05, mast - 0.4, z + 0.02], [x + 0.12, 0, z + 0.1]])); // cable
+  return { solids, wires };
+}
+
+/** Short-throw projector (Optoma UHD35STx ≈ 316 × 108 × 244 mm), lens on the front face (+z). */
+function projector(): THREE.BufferGeometry[] {
+  return [
+    box(0.316, 0.108, 0.244, 0, 0, 0),
+    axle(v(0.07, 0.055, 0.127), v(0, 0, 1), 0.04, 0.02, 20), // lens barrel
+    axle(v(0.07, 0.055, 0.139), v(0, 0, 1), 0.03, 0.006, 20),
+    box(0.08, 0.004, 0.03, -0.08, 0.107, 0.06), // control panel
+    ...[-0.12, 0.12].flatMap((x) => [-0.1, 0.1].map((z) => cyl(0.012, 0.012, x, -0.012, z, 8))), // feet
+  ];
+}
+
+/** A projector hung on a boom over a surface, pointing down at it; returns parts in world space. */
+function projectorOnBoom(base: V3, over: V3, height: number): ModelParts {
+  const tip = v(over.x, height, over.z);
+  const p = projector().map((g) => g.rotateX(Math.PI / 2).translate(tip.x - 0.07, tip.y - 0.12, tip.z - 0.055));
+  return {
+    solids: [
+      ...p,
+      cyl(0.025, height + 0.1, base.x, 0.04, base.z, 20), // mast
+      cyl(0.25, 0.04, base.x, 0, base.z, 24, 0.22), // weighted base
+      rod(v(base.x, height + 0.12, base.z), v(tip.x, height + 0.12, tip.z), 0.02), // boom
+      box(0.06, 0.12, 0.06, tip.x - 0.07, height + 0.0, tip.z - 0.12), // clamp to projector
+    ],
+    wires: wire([[base.x, height + 0.1, base.z], [base.x + 0.05, 0.5, base.z + 0.04], [base.x + 0.2, 0, base.z + 0.15]]),
+  };
+}
+
+const merge = (...parts: ModelParts[]): ModelParts => ({
+  solids: parts.flatMap((p) => p.solids),
+  wires: parts.flatMap((p) => p.wires),
+});
+
+// ---------------------------------------------------------------------------------------------------
+
+/** TIAGo (PAL Robotics), used until the official model loads: round base, lifting torso, 7-DOF arm, head. */
+function tiago(): ModelParts {
+  const s: THREE.BufferGeometry[] = [];
+  const w: number[] = [];
+  s.push(cyl(0.27, 0.06, 0, 0.02, 0, 32)); // base skirt
+  s.push(cyl(0.265, 0.2, 0, 0.08, 0, 32)); // base body
+  s.push(cyl(0.255, 0.03, 0, 0.28, 0, 32)); // base top
+  w.push(...wire(Array.from({ length: 17 }, (_, i) => {
+    const a = -0.9 + (i / 16) * 1.8;
+    return [0.266 * Math.sin(a), 0.12, 0.266 * Math.cos(a)];
+  }))); // laser window
+  s.push(box(0.2, 0.08, 0.04, 0, 0.2, -0.24)); // rear handle block
+  s.push(box(0.26, 0.55, 0.24, 0, 0.31, -0.03)); // torso
+  s.push(box(0.22, 0.12, 0.2, 0, 0.86, -0.03)); // torso lift section
+  s.push(box(0.3, 0.06, 0.3, 0, 0.98, -0.02)); // shoulder plate
+  // Head: pan-tilt with the RGB-D camera.
+  s.push(cyl(0.05, 0.06, 0, 1.04, -0.02, 16));
+  s.push(box(0.2, 0.15, 0.18, 0, 1.1, 0.0));
+  s.push(box(0.17, 0.035, 0.02, 0, 1.15, 0.095)); // camera bar
+  s.push(axle(v(-0.05, 1.167, 0.108), v(0, 0, 1), 0.012, 0.01, 12));
+  s.push(axle(v(0.05, 1.167, 0.108), v(0, 0, 1), 0.012, 0.01, 12));
+  // Arm on the right side, folded in front (home pose).
+  const sh = v(0.18, 0.93, 0.02);
+  const el = v(0.24, 0.66, 0.16);
+  const wr = v(0.12, 0.62, 0.3);
+  s.push(axle(sh, v(1, 0, 0), 0.06, 0.1));
+  s.push(link(sh, el, 0.08));
+  s.push(axle(el, v(1, 0, 0.3), 0.055, 0.1));
+  s.push(link(el, wr, 0.07));
+  s.push(axle(wr, v(0, 1, 0), 0.04, 0.08));
+  // Parallel gripper.
+  s.push(box(0.09, 0.05, 0.06, wr.x, wr.y - 0.09, wr.z));
+  s.push(box(0.015, 0.07, 0.03, wr.x - 0.03, wr.y - 0.16, wr.z));
+  s.push(box(0.015, 0.07, 0.03, wr.x + 0.03, wr.y - 0.16, wr.z));
+  return { solids: s, wires: w };
+}
+
+/** RODEO's mobile manipulator: red mecanum-wheel base with an extrusion frame, E-stop and a 6-DOF arm. */
+function rodeo(): ModelParts {
+  const s: THREE.BufferGeometry[] = [];
+  const w: number[] = [];
+  const L = 0.78;
+  const W = 0.52;
+  const H = 0.24;
+  const R = 0.1; // wheel radius
+  s.push(box(L, H - 0.06, W, 0, 0.08, 0)); // chassis
+  s.push(box(L - 0.06, 0.03, W - 0.06, 0, H + 0.02, 0)); // deck
+  // Extrusion frame on the deck: outer rails and three cross rails.
+  const fy = H + 0.05;
+  for (const z of [-W / 2 + 0.05, W / 2 - 0.05]) s.push(box(L - 0.1, 0.03, 0.03, 0, fy, z));
+  for (const x of [-0.3, -0.05, 0.2, 0.33]) s.push(box(0.03, 0.03, W - 0.1, x, fy, 0));
+  s.push(cyl(0.022, 0.03, 0.3, fy + 0.03, W / 2 - 0.1, 16)); // E-stop collar
+  s.push(cyl(0.03, 0.025, 0.3, fy + 0.06, W / 2 - 0.1, 16)); // E-stop mushroom
+  s.push(box(0.12, 0.04, 0.08, -0.25, fy + 0.03, -0.1)); // electronics box
+  // Mecanum wheels: hub plus diagonal rollers drawn as lines.
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const c = v(sx * (L / 2 - 0.13), R, sz * (W / 2 + 0.045));
+      s.push(axle(c, v(0, 0, 1), R, 0.08, 20));
+      s.push(axle(c.clone().add(v(0, 0, sz * 0.045)), v(0, 0, 1), 0.035, 0.012, 12));
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * 2 * Math.PI;
+        const y = R * Math.sin(a);
+        const x = R * Math.cos(a);
+        if (Math.cos(a) < 0.2) continue; // only the rollers facing out, where they show
+        w.push(...wire([[c.x + x - 0.02 * sx * sz, c.y + y, c.z - 0.04], [c.x + x + 0.02 * sx * sz, c.y + y, c.z + 0.04]]));
+      }
+    }
+  }
+  // 6-DOF arm on the front of the deck, raised as in the RODEO video.
+  const b = v(0.18, fy + 0.03, 0);
+  const sh = v(0.18, fy + 0.2, 0);
+  const el = v(0.32, fy + 0.62, 0);
+  const wr = v(0.55, fy + 0.5, 0);
+  const tool = v(0.62, fy + 0.36, 0);
+  s.push(cyl(0.06, 0.07, b.x, b.y, b.z, 20)); // base
+  s.push(cyl(0.05, 0.1, b.x, b.y + 0.07, b.z, 20)); // turret
+  s.push(axle(sh, v(0, 0, 1), 0.05, 0.1));
+  s.push(link(sh, el, 0.055));
+  s.push(axle(el, v(0, 0, 1), 0.045, 0.09));
+  s.push(link(el, wr, 0.045));
+  s.push(axle(wr, v(0, 0, 1), 0.038, 0.08));
+  s.push(link(wr, tool, 0.04));
+  s.push(box(0.06, 0.03, 0.08, tool.x, tool.y - 0.03, tool.z)); // gripper palm
+  s.push(box(0.012, 0.06, 0.012, tool.x - 0.015, tool.y - 0.09, tool.z - 0.025));
+  s.push(box(0.012, 0.06, 0.012, tool.x - 0.015, tool.y - 0.09, tool.z + 0.025));
+  w.push(...wire([[b.x - 0.05, fy + 0.04, 0.03], [-0.1, fy + 0.04, 0.12], [-0.25, fy + 0.05, -0.06]])); // arm cable
+  return { solids: s, wires: w };
+}
+
+/** ALFRED: desk with monitor and keyboard, the desktop arm holding a projector, the page it projects on. */
+function alfredDesk(): ModelParts {
+  const s: THREE.BufferGeometry[] = [];
+  const w: number[] = [];
+  const top = 0.74;
+  s.push(...desk(1.6, 0.8, top));
+  // Monitor on a stand, keyboard and mouse.
+  s.push(box(0.22, 0.015, 0.18, 0.35, top, -0.22));
+  s.push(box(0.05, 0.3, 0.03, 0.35, top + 0.015, -0.27));
+  s.push(box(0.6, 0.36, 0.03, 0.35, top + 0.14, -0.24));
+  s.push(box(0.44, 0.02, 0.14, 0.32, top, 0.08));
+  s.push(box(0.06, 0.02, 0.1, 0.62, top, 0.1));
+  // Trossen WidowX 250 6DOF (official model, scans/cad/alfred-arm.glb) at the left rear, reaching
+  // forward and down; the Kodak mini projector (~100 x 100 x 25 mm) hangs at its tool, lens down.
+  // In the arm file's frame the tool is 0.277 m out along +x and 0.395 m up (scripts/cad pose).
+  const armAt: [number, number, number] = [-0.62, top, -0.25];
+  const armTurn = -60; // degrees
+  const t = THREE.MathUtils.degToRad(armTurn);
+  const page = { x: armAt[0] + 0.277 * Math.cos(t), z: armAt[2] - 0.277 * Math.sin(t) }; // under the tool
+  w.push(...rect(page.x - 0.105, page.z - 0.148, page.x + 0.105, page.z + 0.148, top + 0.003)); // projected A4 page
+  const kodak: ModelParts = {
+    solids: [box(0.1, 0.025, 0.1, 0.277, 0.36, 0), axle(v(0.277, 0.357, 0.02), UP, 0.014, 0.008, 16)],
+    wires: [],
+  };
+  const arm = { solids: [] as THREE.BufferGeometry[], wires: [] as number[] };
+  {
+    const s = arm.solids;
+    const w = arm.wires;
+    const b = v(armAt[0], top, armAt[2]);
+    const sh = v(b.x, top + 0.13, b.z);
+    const el = v(b.x + (page.x - b.x) * 0.3, top + 0.52, b.z + (page.z - b.z) * 0.3);
+    const wr = v(page.x - 0.02, top + 0.6, page.z - 0.04);
+    const side = v(0.8, 0, -0.6); // joint axes, perpendicular to the arm's plane
+    s.push(cyl(0.08, 0.03, b.x, top, b.z, 28)); // base plate
+    s.push(cyl(0.055, 0.1, b.x, top + 0.03, b.z, 24)); // turret
+    s.push(axle(sh, side, 0.045, 0.09, 24)); // shoulder
+    for (const o of [-0.022, 0.022]) s.push(link(sh.clone().addScaledVector(side, o), el.clone().addScaledVector(side, o), 0.026, 0.01)); // twin plates
+    s.push(axle(el, side, 0.035, 0.07, 24)); // elbow
+    s.push(link(el, wr, 0.03, 0.022)); // forearm
+    s.push(axle(wr, side, 0.028, 0.06, 20)); // wrist
+    s.push(link(wr, wr.clone().add(v(0, -0.07, 0.02)), 0.02)); // wrist drop
+    s.push(box(0.12, 0.045, 0.085, page.x, top + 0.47, page.z)); // projector head
+    s.push(axle(v(page.x + 0.03, top + 0.465, page.z + 0.01), UP, 0.016, 0.012, 16)); // its lens, facing down
+    w.push(...wire([[b.x + 0.05, top + 0.02, b.z], [b.x + 0.2, top + 0.002, b.z - 0.1], [b.x + 0.25, 0, -0.4]])); // arm cable
+  }
+  // Motion-capture marker on the desk: dome with four balls on posts.
+  const m = v(-0.02, top, 0.15);
+  s.push(cyl(0.035, 0.03, m.x, m.y, m.z, 12, 0.02));
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * 2 * Math.PI + 0.4;
+    const tipPos = v(m.x + 0.055 * Math.cos(a), m.y + 0.04 + 0.01 * i, m.z + 0.055 * Math.sin(a));
+    w.push(...wire([[m.x, m.y + 0.03, m.z], [tipPos.x, tipPos.y, tipPos.z]]));
+    s.push(ball(0.008, tipPos));
+  }
+  w.push(...wire([[0.35, top + 0.1, -0.27], [0.4, top, -0.36], [0.5, 0, -0.38]])); // monitor cable
+  return { solids: s, wires: w, cad: [{ file: 'alfred-arm.glb', position: armAt, rotation: armTurn, withCad: kodak, fallback: arm }] };
+}
+
+/** iTrash: white three-bin cabinet, steel top, black sorting unit with camera tower and LED strip. */
+function itrash(): ModelParts {
+  const s: THREE.BufferGeometry[] = [];
+  const w: number[] = [];
+  const W = 0.9;
+  const D = 0.45;
+  const H = 0.82;
+  s.push(box(W, H, D)); // cabinet
+  for (const x of [-W / 6, W / 6]) w.push(...wire([[x, 0.02, D / 2 + 0.001], [x, H - 0.02, D / 2 + 0.001]])); // bin doors
+  for (const x of [-W / 3, 0, W / 3]) s.push(box(0.2, 0.3, 0.004, x, 0.32, D / 2)); // sorting labels
+  s.push(box(W + 0.04, 0.02, D + 0.04, 0, H, 0)); // steel top plate
+  s.push(box(W + 0.02, 0.016, 0.016, 0, H - 0.005, D / 2 + 0.03)); // LED strip along the front
+  // Sorting unit: long black box with three openings and a camera tower at the left end.
+  const uy = H + 0.02;
+  s.push(box(0.66, 0.1, 0.3, 0.1, uy, -0.02));
+  w.push(...circle(-0.1, uy + 0.101, -0.02, 0.055), ...circle(0.1, uy + 0.101, -0.02, 0.075), ...circle(0.31, uy + 0.101, -0.02, 0.055));
+  s.push(box(0.18, 0.24, 0.24, -0.33, uy, -0.04)); // camera tower
+  s.push(axle(v(-0.33, uy + 0.17, 0.08), v(0, 0, 1), 0.028, 0.012, 16)); // camera lens
+  s.push(axle(v(-0.33, uy + 0.17, 0.088), v(0, 0, 1), 0.016, 0.01, 12));
+  w.push(...wire([[-W / 2, 0.6, -D / 2], [-W / 2 - 0.08, 0.3, -D / 2 - 0.05], [-W / 2 - 0.25, 0, -D / 2 - 0.1]])); // power cable
+  return { solids: s, wires: w };
+}
+
+/** DJESTHESIA: folding table with two decks and a four-channel mixer, cables, and a projector overhead. */
+function djBooth(): ModelParts {
+  const s: THREE.BufferGeometry[] = [];
+  const w: number[] = [];
+  const top = 0.74;
+  s.push(...table(1.8, 0.75, top));
+  const deck = (x: number) => {
+    s.push(box(0.32, 0.07, 0.38, x, top, -0.05));
+    s.push(cyl(0.12, 0.012, x, top + 0.07, 0.0, 32)); // jog wheel
+    s.push(cyl(0.05, 0.008, x, top + 0.082, 0.0, 20)); // jog centre
+    s.push(box(0.12, 0.004, 0.05, x, top + 0.07, -0.19)); // screen
+    for (const dx of [-0.11, -0.07]) s.push(box(0.025, 0.006, 0.025, x + dx, top + 0.07, 0.11)); // play / cue
+    s.push(box(0.012, 0.004, 0.12, x + 0.13, top + 0.07, 0.0)); // pitch fader slot
+  };
+  deck(-0.36);
+  deck(0.36);
+  // Mixer between the decks: four channel faders, knobs, crossfader.
+  s.push(box(0.32, 0.08, 0.38, 0, top, -0.05));
+  for (let c = 0; c < 4; c++) {
+    const x = -0.105 + c * 0.07;
+    s.push(box(0.008, 0.004, 0.09, x, top + 0.08, 0.04)); // fader slot
+    s.push(box(0.025, 0.012, 0.012, x, top + 0.082, 0.02)); // fader cap
+    for (const z of [-0.2, -0.14, -0.08]) s.push(cyl(0.011, 0.016, x, top + 0.08, z, 12)); // EQ knobs
+  }
+  s.push(box(0.12, 0.004, 0.008, 0, top + 0.08, 0.12)); // crossfader slot
+  // Cables off the back of the table.
+  for (const x of [-0.36, 0, 0.36]) w.push(...wire([[x, top + 0.04, -0.24], [x * 0.8, top - 0.05, -0.42], [x * 0.5 + 0.1, 0, -0.55]]));
+  // Projector on a boom behind the table, aimed down at it.
+  return merge({ solids: s, wires: w }, projectorOnBoom(v(0.95, 0, -0.65), v(0, 0, 0), 2.1));
+}
+
+/** GAME: projection table with two tracked hand pucks, a short-throw projector and two mocap cameras. */
+function gameTable(): ModelParts {
+  const s: THREE.BufferGeometry[] = [];
+  const w: number[] = [];
+  const top = 0.74;
+  s.push(...table(1.4, 0.8, top));
+  // The projected game: centre line, centre spot, goals.
+  w.push(...wire([[0, top + 0.002, -0.38], [0, top + 0.002, 0.38]]));
+  w.push(...circle(0, top + 0.002, 0, 0.05, 20));
+  w.push(...rect(-0.69, -0.08, -0.66, 0.08, top + 0.002), ...rect(0.66, -0.08, 0.69, 0.08, top + 0.002));
+  // Hand pucks with tracking markers.
+  for (const [x, z] of [[-0.5, -0.15], [0.5, 0.18]]) {
+    s.push(cyl(0.035, 0.03, x, top, z, 16));
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * 2 * Math.PI;
+      const tipPos = v(x + 0.04 * Math.cos(a), top + 0.055, z + 0.04 * Math.sin(a));
+      w.push(...wire([[x, top + 0.03, z], [tipPos.x, tipPos.y, tipPos.z]]));
+      s.push(ball(0.008, tipPos));
+    }
+  }
+  const aim = v(0, top, 0);
+  return merge(
+    { solids: s, wires: w },
+    projectorOnBoom(v(-0.95, 0, -0.55), v(0, 0, 0), 1.9),
+    mocapCamera(-1.0, 0.75, aim),
+    mocapCamera(1.0, -0.75, aim),
+  );
+}
+
+export const MODELS: Record<RobotShape, () => ModelParts> = {
+  box: () => ({ solids: [box(0.5, 0.8, 0.5)], wires: [] }),
+  tiago,
+  rodeo,
+  'alfred-desk': alfredDesk,
+  itrash,
+  'dj-booth': djBooth,
+  'game-table': gameTable,
+};

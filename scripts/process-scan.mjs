@@ -1,9 +1,11 @@
-// Turns a raw PolyCAM GLB into the web model at public/lab.glb.
-// Usage: npm run scan -- <raw.glb> --scale <factor> --ceiling <metres>
+// Turns a raw PolyCAM GLB into a light reference model at scans/lab.glb (gitignored, never shipped).
+// The page draws simplified geometry (src/room.ts); in dev, edit mode overlays this scan for tracing.
+// Usage: npm run scan -- <raw.glb> --scale <factor> --rotate <degrees> --ceiling <metres>
 //   --scale    multiply positions so 1 unit = 1 metre (1 if the export is already in metres)
+//   --rotate   turn about the vertical axis so the walls line up with x and z
 //   --ceiling  drop triangles whose centre is above this height in metres, so you can see in from above
-// Steps: scale, cut ceiling, unlit material (the scan's lighting is baked into its colour texture),
-// drop normal/AO maps, colour texture to 2048 px WebP, weld, meshopt compression.
+// Steps: scale, rotate, move the floor to y = 0 (largest horizontal area in the lower part), cut ceiling,
+// unlit material, drop normal/AO maps, colour texture to 2048 px WebP, weld, meshopt compression.
 import { parseArgs } from 'node:util';
 import { statSync } from 'node:fs';
 import { NodeIO, getBounds } from '@gltf-transform/core';
@@ -16,15 +18,17 @@ const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     scale: { type: 'string', default: '1' },
+    rotate: { type: 'string', default: '0' },
     ceiling: { type: 'string', default: 'Infinity' },
-    out: { type: 'string', default: 'public/lab.glb' },
+    out: { type: 'string', default: 'scans/lab.glb' },
   },
 });
 const [input] = positionals;
 const scale = Number(values.scale);
 const ceiling = Number(values.ceiling);
-if (!input || !(scale > 0) || Number.isNaN(ceiling)) {
-  console.error('Usage: npm run scan -- <raw.glb> --scale <factor> --ceiling <metres> [--out public/lab.glb]');
+const turn = (Number(values.rotate) * Math.PI) / 180;
+if (!input || !(scale > 0) || Number.isNaN(ceiling) || Number.isNaN(turn)) {
+  console.error('Usage: npm run scan -- <raw.glb> --scale <factor> --rotate <degrees> --ceiling <metres> [--out scans/lab.glb]');
   process.exit(1);
 }
 
@@ -38,8 +42,17 @@ for (const mesh of root.listMeshes()) {
   for (const prim of mesh.listPrimitives()) {
     const pos = prim.getAttribute('POSITION');
     const p = pos.getArray();
-    for (let i = 0; i < p.length; i++) p[i] *= scale;
+    const cos = Math.cos(turn), sin = Math.sin(turn);
+    for (let i = 0; i < p.length; i += 3) {
+      const x = p[i] * scale, z = p[i + 2] * scale;
+      p[i] = x * cos + z * sin; // same convention as three.js rotation.y
+      p[i + 1] *= scale;
+      p[i + 2] = -x * sin + z * cos;
+    }
+    const floor = floorHeight(p, prim.getIndices().getArray());
+    for (let i = 1; i < p.length; i += 3) p[i] -= floor;
     pos.setArray(p);
+    console.log(`floor found at ${floor.toFixed(2)} m, moved to 0`);
 
     const indices = prim.getIndices();
     if (indices && Number.isFinite(ceiling)) {
@@ -53,6 +66,26 @@ for (const mesh of root.listMeshes()) {
       compactPrimitive(prim);
     }
   }
+}
+
+/** Height with the most near-horizontal triangle area in the lower 40% of the model, in 2 cm bins. */
+function floorHeight(p, idx) {
+  let minY = Infinity, maxY = -Infinity;
+  for (let i = 1; i < p.length; i += 3) { minY = Math.min(minY, p[i]); maxY = Math.max(maxY, p[i]); }
+  const limit = minY + 0.4 * (maxY - minY), bins = new Map();
+  for (let t = 0; t < idx.length; t += 3) {
+    const [a, b, c] = [idx[t] * 3, idx[t + 1] * 3, idx[t + 2] * 3];
+    const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2];
+    const vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const len = Math.hypot(nx, ny, nz);
+    const y = (p[a + 1] + p[b + 1] + p[c + 1]) / 3;
+    if (!len || Math.abs(ny) / len < 0.97 || y > limit) continue;
+    const bin = Math.round(y / 0.02);
+    bins.set(bin, (bins.get(bin) ?? 0) + len / 2);
+  }
+  const [best] = [...bins].sort((x, y) => y[1] - x[1])[0];
+  return best * 0.02;
 }
 
 for (const mat of root.listMaterials()) {

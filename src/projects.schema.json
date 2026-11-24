@@ -5,25 +5,53 @@
   "items": {
     "type": "object",
     "additionalProperties": false,
-    "required": ["id", "name", "blurb", "hotspot"],
+    "required": ["id", "name", "blurb"],
     "properties": {
       "id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
       "name": { "type": "string", "minLength": 1 },
-      "blurb": { "type": "string", "minLength": 1 },
-      "hotspot": {
-        "description": "Position in metres [x, y, z], y up, in the scan's frame.",
-        "type": "array",
-        "items": { "type": "number" },
-        "minItems": 3,
-        "maxItems": 3
-      },
+      "date": { "type": "string", "description": "As the lab writes it, e.g. 11-2026. Empty if unknown." },
+      "blurb": { "type": "string", "description": "One line. Empty if unknown." },
       "links": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "github": { "$ref": "#/definitions/link" },
+          "page": { "$ref": "#/definitions/link" },
           "publication": { "$ref": "#/definitions/link" },
+          "preprint": { "$ref": "#/definitions/link" },
+          "github": { "$ref": "#/definitions/link" },
           "video": { "$ref": "#/definitions/link" }
+        }
+      },
+      "media": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "url"],
+        "properties": {
+          "type": { "enum": ["image", "video"] },
+          "url": { "type": "string", "pattern": "^(https://|media/)", "description": "https URL, or a file in public/media/" }
+        }
+      },
+      "robot": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["position"],
+        "description": "Where the project's robot stands in the lab. Without it, the project is only in the card cycle and the list.",
+        "properties": {
+          "position": {
+            "description": "Base of the robot in metres [x, y, z], y up (edit mode prints these).",
+            "type": "array",
+            "items": { "type": "number" },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "rotation": { "type": "number", "description": "Degrees about the vertical axis." },
+          "shape": { "enum": ["box", "tiago", "rodeo", "alfred-desk", "itrash", "dj-booth", "game-table"], "description": "Code-built model (src/models.ts), drawn when there is no CAD model." },
+          "model": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]+\\.(glb|gltf|stl|GLB|GLTF|STL)$",
+            "description": "File name in scans/cad/. Falls back to the shape if the file is missing."
+          },
+          "scale": { "type": "number", "exclusiveMinimum": 0, "description": "Multiplies the model, e.g. 0.001 for an STL in mm." }
         }
       }
     }

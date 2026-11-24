@@ -19,6 +19,9 @@ describe('projects.json', () => {
       for (const link of Object.values(p.links ?? {})) {
         expect(new URL(link.url).protocol, `${p.id}: ${link.url}`).toBe('https:');
       }
+      if (p.media && !p.media.url.startsWith('media/')) {
+        expect(new URL(p.media.url).protocol, `${p.id}: ${p.media.url}`).toBe('https:');
+      }
     }
   });
 });

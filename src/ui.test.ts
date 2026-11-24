@@ -1,13 +1,24 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createIdle, formatPoint, parseParams } from './ui';
+import { RELEASE_DEFAULT, createIdle, formatPoint, modelUrl, parseParams } from './ui';
 
 describe('parseParams', () => {
   const ids = ['a', 'b'];
-  it('reads the deep link, edit and list flags', () => {
-    expect(parseParams('?project=b&edit=1&list=1', ids)).toEqual({ project: 'b', edit: true, list: true });
+  it('reads the deep link, edit, list and release flags', () => {
+    expect(parseParams('?project=b&edit=1&list=1&release=stay', ids)).toEqual({ project: 'b', edit: true, list: true, release: 'stay' });
   });
-  it('ignores unknown project ids and missing flags', () => {
-    expect(parseParams('?project=nope', ids)).toEqual({ project: null, edit: false, list: false });
+  it('ignores unknown project ids and missing or bad flags', () => {
+    expect(parseParams('?project=nope&release=spin', ids)).toEqual({ project: null, edit: false, list: false, release: RELEASE_DEFAULT });
+  });
+});
+
+describe('modelUrl', () => {
+  const available = { '../scans/cad/tiago.glb': '/assets/tiago-123.glb', '../scans/cad/arm.STL': '/assets/arm-9.STL' };
+  it('finds a CAD file by its name', () => {
+    expect(modelUrl('arm.STL', available)).toBe('/assets/arm-9.STL');
+  });
+  it('returns null when no model is named or the file is missing, so the shape is drawn', () => {
+    expect(modelUrl(undefined, available)).toBeNull();
+    expect(modelUrl('gone.glb', available)).toBeNull();
   });
 });
 
