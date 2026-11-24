@@ -250,38 +250,63 @@ function alfredDesk(): ModelParts {
   s.push(box(0.6, 0.36, 0.03, 0.35, top + 0.14, -0.24));
   s.push(box(0.44, 0.02, 0.14, 0.32, top, 0.08));
   s.push(box(0.06, 0.02, 0.1, 0.62, top, 0.1));
-  // Trossen WidowX 250 6DOF (official model, scans/cad/alfred-arm.glb) at the left rear, reaching
-  // forward and down; the Kodak mini projector (~100 x 100 x 25 mm) hangs at its tool, lens down.
-  // In the arm file's frame the tool is 0.277 m out along +x and 0.395 m up (scripts/cad pose).
-  const armAt: [number, number, number] = [-0.62, top, -0.25];
-  const armTurn = -60; // degrees
-  const t = THREE.MathUtils.degToRad(armTurn);
-  const page = { x: armAt[0] + 0.277 * Math.cos(t), z: armAt[2] - 0.277 * Math.sin(t) }; // under the tool
-  w.push(...rect(page.x - 0.105, page.z - 0.148, page.x + 0.105, page.z + 0.148, top + 0.003)); // projected A4 page
+  // Trossen WidowX 250 6DOF (official model, scans/cad/alfred-arm.glb), posed as in the lab photos:
+  // upper arm rising at 56°, forearm near vertical, gripper forward and down at ~0.5 m, carrying the
+  // Kodak mini projector (98 × 98 × 21 mm, lens on an edge) tilted down at the page, and a webcam puck.
+  // It stands on a black octagonal plate clamped to the desk's back edge by two quick-clamps, inside a
+  // black cylindrical housing. Arm-frame numbers (x forward, y up, metres) come from the URDF pose
+  // shoulder 0.4, elbow -2.1, wrist_angle 2.14 (see CREDITS.md).
+  const plateT = 0.012;
+  const armAt: [number, number, number] = [-0.55, top + plateT, -0.3];
+  const armTurn = -90; // arm forward (+x) points to the front of the desk (+z)
+  const at = (forward: number, up: number) => v(armAt[0], armAt[1] + up, armAt[2] + forward); // arm frame -> desk
+  const lensDir = new THREE.Vector2(Math.cos(-1.25), Math.sin(-1.25)); // projector aimed ~72° down
+  const projCentre = new THREE.Vector2(0.235, 0.578);
+  const throwT = (projCentre.y + 0.05) / -lensDir.y; // to the desk top from the lens
+  const pageAt = projCentre.x + lensDir.x * throwT; // metres in front of the arm base
+  w.push(...rect(armAt[0] - 0.105, armAt[2] + pageAt - 0.148, armAt[0] + 0.105, armAt[2] + pageAt + 0.148, top + 0.003)); // projected A4 page
+
+  // Octagonal base plate (overhanging the back edge), its WX-250 label, the housing, two clamps.
+  s.push(new THREE.CylinderGeometry(0.15, 0.15, plateT, 8).rotateY(Math.PI / 8).scale(1.1, 1, 0.9).translate(armAt[0], top + plateT / 2, armAt[2] - 0.03));
+  s.push(box(0.11, 0.002, 0.03, armAt[0] + 0.0, top + plateT, armAt[2] - 0.13));
+  s.push(cyl(0.088, 0.085, armAt[0], armAt[1], armAt[2], 32)); // housing round the waist servo
+  for (const dx of [-0.09, 0.09]) {
+    const x = armAt[0] + dx;
+    const zEdge = -0.4; // desk back edge
+    s.push(box(0.02, 0.2, 0.012, x, top - 0.16, zEdge - 0.012)); // clamp bar, down past the desk edge
+    s.push(box(0.03, 0.025, 0.07, x, top + plateT, zEdge + 0.02)); // upper jaw on the plate
+    s.push(box(0.03, 0.025, 0.06, x, top - 0.055, zEdge + 0.015)); // lower jaw under the desk
+    s.push(link(v(x, top - 0.06, zEdge - 0.02), v(x, top - 0.17, zEdge + 0.06), 0.025, 0.02)); // trigger handle
+  }
+
+  // Parts the arm file lacks, in its frame: projector bracket, projector, lens, webcam puck.
+  const pc = v(projCentre.x, projCentre.y, 0);
+  const lens3 = v(lensDir.x, lensDir.y, 0);
+  const kodakBody = new THREE.BoxGeometry(0.098, 0.098, 0.021)
+    .applyQuaternion(new THREE.Quaternion().setFromUnitVectors(v(1, 0, 0), lens3))
+    .translate(pc.x, pc.y, 0.03);
   const kodak: ModelParts = {
-    solids: [box(0.1, 0.025, 0.1, 0.277, 0.36, 0), axle(v(0.277, 0.357, 0.02), UP, 0.014, 0.008, 16)],
-    wires: [],
+    solids: [
+      kodakBody,
+      axle(pc.clone().addScaledVector(lens3, 0.052).add(v(0, 0, 0.03)), lens3, 0.008, 0.008, 16), // lens
+      link(v(0.209, 0.524, 0), v(pc.x, pc.y, 0.015), 0.025, 0.018), // printed bracket from the gripper
+      axle(v(0.12, 0.6, 0.075), v(0, 0, 1), 0.042, 0.018, 28), // webcam puck at the wrist
+    ],
+    wires: wire([[0.12, 0.6, 0.085], [0.18, 0.66, 0.06], [pc.x, pc.y + 0.05, 0.04]]), // webcam/projector cable
   };
+
+  // Code stand-in for the arm (only if the file is missing): same pose, simplified.
   const arm = { solids: [] as THREE.BufferGeometry[], wires: [] as number[] };
   {
-    const s = arm.solids;
-    const w = arm.wires;
-    const b = v(armAt[0], top, armAt[2]);
-    const sh = v(b.x, top + 0.13, b.z);
-    const el = v(b.x + (page.x - b.x) * 0.3, top + 0.52, b.z + (page.z - b.z) * 0.3);
-    const wr = v(page.x - 0.02, top + 0.6, page.z - 0.04);
-    const side = v(0.8, 0, -0.6); // joint axes, perpendicular to the arm's plane
-    s.push(cyl(0.08, 0.03, b.x, top, b.z, 28)); // base plate
-    s.push(cyl(0.055, 0.1, b.x, top + 0.03, b.z, 24)); // turret
-    s.push(axle(sh, side, 0.045, 0.09, 24)); // shoulder
-    for (const o of [-0.022, 0.022]) s.push(link(sh.clone().addScaledVector(side, o), el.clone().addScaledVector(side, o), 0.026, 0.01)); // twin plates
-    s.push(axle(el, side, 0.035, 0.07, 24)); // elbow
-    s.push(link(el, wr, 0.03, 0.022)); // forearm
-    s.push(axle(wr, side, 0.028, 0.06, 20)); // wrist
-    s.push(link(wr, wr.clone().add(v(0, -0.07, 0.02)), 0.02)); // wrist drop
-    s.push(box(0.12, 0.045, 0.085, page.x, top + 0.47, page.z)); // projector head
-    s.push(axle(v(page.x + 0.03, top + 0.465, page.z + 0.01), UP, 0.016, 0.012, 16)); // its lens, facing down
-    w.push(...wire([[b.x + 0.05, top + 0.02, b.z], [b.x + 0.2, top + 0.002, b.z - 0.1], [b.x + 0.25, 0, -0.4]])); // arm cable
+    const sh = at(0.0, 0.11);
+    const el = at(0.143, 0.322);
+    const wr = at(0.111, 0.569);
+    const tool = at(0.254, 0.502);
+    const side = v(1, 0, 0);
+    arm.solids.push(axle(sh, side, 0.035, 0.07, 24), link(sh, el, 0.04, 0.03), axle(el, side, 0.03, 0.06, 24));
+    arm.solids.push(link(el, wr, 0.035, 0.03), axle(wr, side, 0.026, 0.05, 20), link(wr, tool, 0.04, 0.05));
+    const p = at(projCentre.x, projCentre.y);
+    arm.solids.push(box(0.021, 0.098, 0.098, p.x + 0.03, p.y - 0.049, p.z)); // projector
   }
   // Motion-capture marker on the desk: dome with four balls on posts.
   const m = v(-0.02, top, 0.15);
@@ -379,10 +404,99 @@ function gameTable(): ModelParts {
   );
 }
 
+
+/** Copy of `parts` turned `deg` about the vertical axis and moved to `at` (for placing sub-models). */
+function place(parts: ModelParts, at: [number, number, number], deg: number): ModelParts {
+  const m = new THREE.Matrix4().makeRotationY(THREE.MathUtils.degToRad(deg)).setPosition(...at);
+  const wires: number[] = [];
+  const p = new THREE.Vector3();
+  for (let i = 0; i < parts.wires.length; i += 3) wires.push(...p.fromArray(parts.wires, i).applyMatrix4(m).toArray());
+  return { solids: parts.solids.map((g) => g.clone().applyMatrix4(m)), wires };
+}
+
+/** Office chair: five-star base on casters, gas column, seat and a mesh back, facing -z (the desk). */
+function officeChair(x: number, z: number): ModelParts {
+  const s: THREE.BufferGeometry[] = [];
+  const w: number[] = [];
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * 2 * Math.PI + 0.3;
+    const tip = v(x + 0.32 * Math.cos(a), 0.07, z + 0.32 * Math.sin(a));
+    s.push(link(v(x, 0.1, z), tip, 0.035, 0.025)); // leg
+    s.push(cyl(0.025, 0.05, tip.x, 0, tip.z, 14)); // caster
+  }
+  s.push(cyl(0.025, 0.36, x, 0.1, z, 18)); // gas column
+  s.push(box(0.5, 0.07, 0.48, x, 0.46, z)); // seat
+  s.push(link(v(x, 0.53, z + 0.2), v(x, 1.08, z + 0.3), 0.46, 0.05)); // mesh back, leaning back
+  for (let k = 1; k < 5; k++) {
+    const t = k / 5;
+    w.push(...wire([[x - 0.21, 0.55 + 0.53 * t, z + 0.225 + 0.1 * t], [x + 0.21, 0.55 + 0.53 * t, z + 0.225 + 0.1 * t]])); // mesh ribs
+  }
+  return { solids: s, wires: w };
+}
+
+/**
+ * RODEO's station, from the lab photos: a white desk against the wall with two monitors, laptop,
+ * tablet, keyboard and mouse, an office chair, and the WiBotic wireless charger (white enclosure with
+ * its AprilTag, on a black extrusion stand) with the Panther parked in front of it, arm end and
+ * receiver pad towards the charger. The wall is behind, at z = -0.45; the Panther is the official model.
+ */
+function rodeoStation(): ModelParts {
+  const s: THREE.BufferGeometry[] = [];
+  const w: number[] = [];
+  const top = 0.74;
+  s.push(...desk(1.6, 0.8, top));
+  // Two monitors side by side on stands, laptop, tablet, keyboard and mouse.
+  for (const x of [-0.28, 0.28]) {
+    s.push(box(0.2, 0.012, 0.16, x, top, -0.26), box(0.05, 0.2, 0.03, x, top + 0.012, -0.3));
+    s.push(box(0.54, 0.33, 0.025, x, top + 0.13, -0.27));
+  }
+  s.push(box(0.44, 0.02, 0.14, 0.05, top, 0.08), box(0.06, 0.02, 0.1, 0.36, top, 0.1));
+  s.push(box(0.32, 0.015, 0.22, -0.58, top, 0.05)); // laptop base
+  s.push(link(v(-0.58, top + 0.015, -0.06), v(-0.58, top + 0.21, -0.13), 0.32, 0.008)); // laptop screen
+  s.push(link(v(-0.68, top, 0.2), v(-0.68, top + 0.17, 0.14), 0.25, 0.012)); // tablet on its stand
+  w.push(...wire([[0.28, top + 0.1, -0.31], [0.32, top, -0.4], [0.4, 0.3, -0.44], [0.45, 0, -0.44]])); // monitor cables
+  // Wall sockets.
+  for (const x of [0.5, -1.0]) s.push(box(0.09, 0.09, 0.012, x, 0.3, -0.444));
+
+  // WiBotic charging station: black extrusion stand against the wall, white enclosure facing the room.
+  const cx = -1.3;
+  for (const x of [cx - 0.15, cx + 0.15]) {
+    s.push(box(0.03, 0.58, 0.03, x, 0, -0.38)); // upright
+    s.push(box(0.03, 0.03, 0.22, x, 0, -0.32)); // foot
+  }
+  s.push(box(0.33, 0.03, 0.03, cx, 0.1, -0.38), box(0.33, 0.03, 0.03, cx, 0.52, -0.38)); // cross rails
+  const boxBack = -0.36;
+  const boxFront = boxBack + 0.16;
+  s.push(box(0.36, 0.46, 0.16, cx, 0.1, boxBack + 0.08)); // enclosure
+  s.push(box(0.33, 0.43, 0.01, cx, 0.115, boxFront)); // lid
+  for (const [dx, y] of [[-0.2, 0.14], [0.2, 0.14], [-0.2, 0.52], [0.2, 0.52]]) s.push(box(0.04, 0.025, 0.02, cx + dx, y, boxBack + 0.04)); // mounting tabs
+  const fz = boxFront + 0.012;
+  w.push(...wire([[cx - 0.06, 0.29, fz], [cx + 0.06, 0.29, fz], [cx + 0.06, 0.41, fz], [cx - 0.06, 0.41, fz], [cx - 0.06, 0.29, fz]])); // AprilTag
+  w.push(...wire([[cx - 0.03, 0.32, fz], [cx + 0.01, 0.32, fz], [cx + 0.01, 0.36, fz], [cx + 0.03, 0.36, fz], [cx + 0.03, 0.38, fz], [cx - 0.03, 0.38, fz], [cx - 0.03, 0.32, fz]])); // tag pattern
+  for (const r of [0.03, 0.05, 0.07]) {
+    w.push(...wire(Array.from({ length: 9 }, (_, i) => {
+      const a = Math.PI * (0.6 + (i / 8) * 0.8);
+      return [cx + 0.03 + r * Math.cos(a) * -1, 0.2 + r * Math.sin(a) * -1 + 0.05, fz];
+    }))); // wireless logo arcs
+  }
+  w.push(...wire([[cx + 0.1, 0.1, boxBack + 0.1], [cx + 0.3, 0.02, 0.0], [-1.0, 0.02, -0.2], [-1.0, 0.3, -0.44]])); // pink cable to the socket
+  w.push(...circle(cx + 0.25, 0.01, 0.05, 0.12, 20), ...circle(cx + 0.27, 0.02, 0.06, 0.1, 20)); // coiled power cable
+
+  // The Panther docked in front of the charger: arm end (+x in its file) towards the enclosure.
+  const robotAt: [number, number, number] = [cx, 0, boxFront + 0.06 + 0.37];
+  const pad: ModelParts = { solids: [box(0.02, 0.16, 0.16, 0.37, 0.27, 0)], wires: [] }; // wireless receiver
+  return {
+    solids: [...s, ...officeChair(0.0, 0.72).solids],
+    wires: [...w, ...officeChair(0.0, 0.72).wires],
+    cad: [{ file: 'rodeo.glb', position: robotAt, rotation: 90, withCad: pad, fallback: place(rodeo(), robotAt, 90) }],
+  };
+}
+
 export const MODELS: Record<RobotShape, () => ModelParts> = {
   box: () => ({ solids: [box(0.5, 0.8, 0.5)], wires: [] }),
   tiago,
   rodeo,
+  'rodeo-station': rodeoStation,
   'alfred-desk': alfredDesk,
   itrash,
   'dj-booth': djBooth,

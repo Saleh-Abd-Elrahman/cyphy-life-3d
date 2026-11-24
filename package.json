@@ -10,7 +10,8 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "scan": "node scripts/process-scan.mjs"
+    "scan": "node scripts/process-scan.mjs",
+    "icons": "node scripts/icons/export.mjs"
   },
   "dependencies": {
     "three": "^0.187.0"

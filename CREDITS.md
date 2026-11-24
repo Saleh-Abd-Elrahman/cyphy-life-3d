@@ -59,9 +59,11 @@ site). Banner images are loaded from cyphy.life, not copied into this repository
 
 Drawn in code for this site, modelled on the project images on cyphy.life:
 
-- **iTrash** bin, **DJESTHESIA** DJ booth, **GAME** projection table, the **ALFRED** desk, and
+- **iTrash** bin, **DJESTHESIA** DJ booth, **GAME** projection table, the **ALFRED** desk, the **RODEO**
+  station (desk, monitors, chair, WiBotic wireless charging station, from the lab's photos), and
   stand-ins for TIAGo, RODEO and the ALFRED arm (drawn only if their CAD files are missing).
 - Generic versions of commercial devices, not manufacturer CAD (none is redistributable): a
   short-throw projector at the Optoma UHD35STx's published size, a Kodak mini projector, motion-capture
-  cameras at about the size of an OptiTrack Prime body, and a two-deck DJ controller with mixer.
+  cameras at about the size of an OptiTrack Prime body, a two-deck DJ controller with mixer, and a
+  WiBotic charger enclosure.
   Brand names are trademarks of their owners.

@@ -1,6 +1,60 @@
 import * as THREE from 'three';
 import { drawSolids, type Style } from './room';
-import type { ModelParts } from './models';
+import { MODELS, type ModelParts } from './models';
+import { modelUrl, type Project } from './ui';
+
+// CAD models in scans/cad/ are bundled with the build; projects name them in `robot.model`.
+export const CAD_FILES = import.meta.glob('../scans/cad/*.{glb,gltf,stl,GLB,GLTF,STL}', {
+  query: '?url',
+  import: 'default',
+  eager: true,
+}) as Record<string, string>;
+export const CAD_CREASE = 40; // degrees; CAD tessellation produces faint dashes at 30°
+
+type RobotSpec = NonNullable<Project['robot']>;
+const cadParts = (g: THREE.BufferGeometry[]): ModelParts => ({ solids: g, wires: [], crease: CAD_CREASE });
+
+/** What to draw right away: the code-built model, with any CAD slots as their code stand-ins. */
+export function initialParts(robot: RobotSpec): ModelParts[] {
+  const built = MODELS[robot.shape ?? 'box']();
+  return [built, ...(built.cad ?? []).map((slot) => slot.fallback)];
+}
+
+/**
+ * The finished model with its CAD files loaded: a whole-robot `model` replaces the code-built one;
+ * otherwise each CAD slot is mounted in place. A file that's missing or fails keeps its stand-in.
+ * Used by the site and by the icon exporter, so both draw the same thing.
+ */
+export async function finalParts(robot: RobotSpec, files: Record<string, string>): Promise<ModelParts[]> {
+  const url = modelUrl(robot.model, files);
+  if (robot.model && !url) console.warn(`scans/cad/${robot.model} not found; drawing the "${robot.shape ?? 'box'}" model.`);
+  if (url) {
+    try {
+      return [cadParts(await loadModelGeometries(url, robot.model!, robot.scale))];
+    } catch (err) {
+      console.warn(`Could not load ${robot.model}; keeping the code-built model.`, err);
+    }
+  }
+  const built = MODELS[robot.shape ?? 'box']();
+  const slots = built.cad ?? [];
+  const pieces: ModelParts[] = [built, ...slots.map((slot) => slot.fallback)];
+  await Promise.all(
+    slots.map(async (slot, i) => {
+      const slotUrl = modelUrl(slot.file, files);
+      if (!slotUrl) return console.warn(`scans/cad/${slot.file} not found; drawing the code-built stand-in.`);
+      try {
+        const g = await loadModelGeometries(slotUrl, slot.file, 1, false);
+        // Mount the file and the parts drawn with it, in the slot's frame.
+        const extra = slot.withCad?.solids.map((e) => e.clone()) ?? [];
+        for (const geo of [...g, ...extra]) geo.rotateY(THREE.MathUtils.degToRad(slot.rotation ?? 0)).translate(...slot.position);
+        pieces[i + 1] = cadParts([...g, ...extra]);
+      } catch (err) {
+        console.warn(`Could not load ${slot.file}; keeping the stand-in.`, err);
+      }
+    }),
+  );
+  return pieces;
+}
 
 /**
  * Loads a CAD model (GLB/glTF or STL) as plain geometry in metres, base on y = 0, centred on x = z = 0.

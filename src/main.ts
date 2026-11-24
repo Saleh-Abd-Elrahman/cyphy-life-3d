@@ -4,18 +4,10 @@ import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import projectsData from './projects.json';
 import { buildRoom, type Style } from './room';
-import { MODELS, type ModelParts } from './models';
-import { createRobot, loadModelGeometries, type Robot } from './robots';
+import { CAD_FILES, createRobot, finalParts, initialParts, type Robot } from './robots';
 import {
-  IDLE_CYCLE_MS, IDLE_TIMEOUT_MS, createIdle, formatPoint, modelUrl, parseParams, projectContent, type Project,
+  IDLE_CYCLE_MS, IDLE_TIMEOUT_MS, createIdle, formatPoint, parseParams, projectContent, type Project,
 } from './ui';
-
-// CAD models in scans/cad/ are bundled with the build; projects name them in `robot.model`.
-const CAD_FILES = import.meta.glob('../scans/cad/*.{glb,gltf,stl,GLB,GLTF,STL}', {
-  query: '?url',
-  import: 'default',
-  eager: true,
-}) as Record<string, string>;
 
 // Isometric view: camera at the +x/+z corner looking down at 35.3°, no perspective.
 const ISO_AZIMUTH = Math.PI / 4;
@@ -24,7 +16,6 @@ const TURN = THREE.MathUtils.degToRad(30); // how far you can rotate either way
 const IDLE_SWAY = THREE.MathUtils.degToRad(20);
 const IDLE_SWAY_PERIOD_S = 40;
 const COLORS = { hover: 0x1769d1, selected: 0x0a9cf5 };
-const CAD_CREASE = 40; // degrees; CAD tessellation produces faint dashes at 30°
 
 const projects = projectsData as Project[];
 const params = parseParams(location.search, projects.map((p) => p.id));
@@ -101,11 +92,8 @@ function init3D(renderer: THREE.WebGLRenderer) {
 
   for (const p of projects) {
     if (!p.robot) continue;
-    // The code-built setup, with any CAD slots drawn as their fallbacks until the files load.
-    const built = MODELS[p.robot.shape ?? 'box']();
-    const slots = built.cad ?? [];
-    const pieces: ModelParts[] = [built, ...slots.map((slot) => slot.fallback)];
-    const r = createRobot(pieces, style, COLORS);
+    // Code-built stand-ins first; CAD models swap in as they load.
+    const r = createRobot(initialParts(p.robot), style, COLORS);
     r.root.position.fromArray(p.robot.position);
     r.root.rotation.y = THREE.MathUtils.degToRad(p.robot.rotation ?? 0);
     r.root.userData.projectId = p.id;
@@ -134,33 +122,10 @@ function init3D(renderer: THREE.WebGLRenderer) {
     };
     place();
 
-    const cadParts = (g: THREE.BufferGeometry[]): ModelParts => ({ solids: g, wires: [], crease: CAD_CREASE });
-    slots.forEach((slot, i) => {
-      const url = modelUrl(slot.file, CAD_FILES);
-      if (!url) return console.warn(`scans/cad/${slot.file} not found; drawing the code-built stand-in.`);
-      loadModelGeometries(url, slot.file, 1, false)
-        .then((g) => {
-          // Mount the file and the parts drawn with it, in the slot's frame.
-          const extra = slot.withCad?.solids.map((e) => e.clone()) ?? [];
-          for (const geo of [...g, ...extra]) geo.rotateY(THREE.MathUtils.degToRad(slot.rotation ?? 0)).translate(...slot.position);
-          pieces[i + 1] = { ...cadParts(g), solids: [...g, ...extra] };
-          r.set(pieces);
-          place();
-        })
-        .catch((err) => console.warn(`Could not load ${slot.file}; keeping the stand-in.`, err));
+    finalParts(p.robot, CAD_FILES).then((pieces) => {
+      r.set(pieces);
+      place();
     });
-
-    // A whole-robot CAD model (robot.model) replaces the code-built setup entirely.
-    const url = modelUrl(p.robot.model, CAD_FILES);
-    if (p.robot.model && !url) console.warn(`scans/cad/${p.robot.model} not found; drawing the "${p.robot.shape ?? 'box'}" model.`);
-    if (url) {
-      loadModelGeometries(url, p.robot.model!, p.robot.scale)
-        .then((g) => {
-          r.set([cadParts(g)]);
-          place();
-        })
-        .catch((err) => console.warn(`Could not load ${p.robot!.model}; keeping the code-built model.`, err));
-    }
   }
 
   // Selecting a project swaps the intro text for its card and highlights its robot.
@@ -249,13 +214,25 @@ function init3D(renderer: THREE.WebGLRenderer) {
     const rect = renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     raycaster.setFromCamera(ndc, camera);
+    return ndc;
+  };
+  // A machine's own geometry wins. Where none is under the pointer, the padded hit boxes decide, and
+  // where several overlap on screen, the one whose centre is nearest the pointer, not the nearest box.
+  const projectIdOf = (o: THREE.Object3D | null) => {
+    for (; o; o = o.parent) if (o.userData.projectId) return o.userData.projectId as string;
+    return null;
   };
   const robotAt = (e: PointerEvent) => {
-    pointerRay(e);
-    for (const hit of raycaster.intersectObjects([...robots.values()].map((r) => r.root), true)) {
-      for (let o: THREE.Object3D | null = hit.object; o; o = o.parent) if (o.userData.projectId) return o.userData.projectId as string;
-    }
-    return null;
+    const ndc = pointerRay(e);
+    const hits = raycaster.intersectObjects([...robots.values()].map((r) => r.root), true);
+    const solid = hits.find((h) => h.object.name !== 'hit');
+    if (solid) return projectIdOf(solid.object);
+    const centreDistance = (o: THREE.Object3D) => {
+      const c = o.getWorldPosition(new THREE.Vector3()).project(camera);
+      return Math.hypot(c.x - ndc.x, c.y - ndc.y);
+    };
+    const boxes = hits.map((h) => h.object).sort((a, b) => centreDistance(a) - centreDistance(b));
+    return projectIdOf(boxes[0] ?? null);
   };
   renderer.domElement.addEventListener('pointermove', (e) => {
     if (e.buttons) return;
