@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import projectsData from './projects.json';
 import {
   IDLE_CYCLE_MS, IDLE_TIMEOUT_MS, createIdle, formatPoint, parseParams, projectContent, type Project,
@@ -83,8 +85,19 @@ function init3D(renderer: THREE.WebGLRenderer) {
   controls.maxPolarAngle = Math.PI / 2 - 0.05;
   controls.autoRotateSpeed = 0.5;
 
-  const lab = placeholderLab();
+  // The placeholder shows until the scan (made by `npm run scan`) loads; it stays if there is none.
+  let lab: THREE.Object3D = placeholderLab();
   scene.add(lab);
+  new GLTFLoader()
+    .setMeshoptDecoder(MeshoptDecoder)
+    .loadAsync(`${import.meta.env.BASE_URL}lab.glb`)
+    .then((gltf) => {
+      scene.remove(lab);
+      lab = gltf.scene;
+      scene.add(lab);
+      frameRoom();
+    })
+    .catch(() => console.info('No scan at public/lab.glb; showing the placeholder lab.'));
 
   for (const p of projects) {
     const b = document.createElement('button');
@@ -154,10 +167,16 @@ function init3D(renderer: THREE.WebGLRenderer) {
   };
   window.addEventListener('resize', resize);
   resize();
-  // Start far enough back that the room's 20 m width fits on screen.
-  const halfWidth = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect;
-  const dist = THREE.MathUtils.clamp(11 / halfWidth, 20, controls.maxDistance);
-  camera.position.sub(controls.target).setLength(dist).add(controls.target);
+  // Aim at the room's centre and back off until its width fits on screen.
+  function frameRoom() {
+    const box = new THREE.Box3().setFromObject(lab);
+    const extent = Math.max(box.max.x - box.min.x, box.max.z - box.min.z);
+    controls.target.copy(box.getCenter(new THREE.Vector3())).setY(1);
+    const halfWidth = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect;
+    const dist = THREE.MathUtils.clamp((0.55 * extent) / halfWidth, extent, controls.maxDistance);
+    camera.position.set(0, 12, 16).normalize().multiplyScalar(dist).add(controls.target);
+  }
+  frameRoom();
 
   const deepLinked = projects.find((p) => p.id === params.project);
   if (deepLinked) openPanel(deepLinked);
