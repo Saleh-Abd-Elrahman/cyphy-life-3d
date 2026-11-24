@@ -22,6 +22,7 @@ export type CadSlot = {
   rotation?: number;
   withCad?: ModelParts;
   fallback: ModelParts;
+  crease?: number; // edge angle for this file; higher draws only its strong edges (small parts)
 };
 
 type V3 = THREE.Vector3;
@@ -257,14 +258,18 @@ function alfredDesk(): ModelParts {
   // black cylindrical housing. Arm-frame numbers (x forward, y up, metres) come from the URDF pose
   // shoulder 0.4, elbow -2.1, wrist_angle 2.14 (see CREDITS.md).
   const plateT = 0.012;
-  const armAt: [number, number, number] = [-0.55, top + plateT, -0.3];
-  const armTurn = -90; // arm forward (+x) points to the front of the desk (+z)
-  const at = (forward: number, up: number) => v(armAt[0], armAt[1] + up, armAt[2] + forward); // arm frame -> desk
+  // The arm reaches diagonally from the back corner towards the front-left, so the isometric view sees
+  // its side profile instead of looking down its length (which stacks every link into one knot).
+  const armAt: [number, number, number] = [-0.35, top + plateT, -0.3];
+  const armTurn = -135;
+  const fwd = v(-Math.SQRT1_2, 0, Math.SQRT1_2); // where the arm's +x points on the desk
+  const at = (forward: number, up: number) => v(armAt[0] + fwd.x * forward, armAt[1] + up, armAt[2] + fwd.z * forward); // arm frame -> desk
   const lensDir = new THREE.Vector2(Math.cos(-1.25), Math.sin(-1.25)); // projector aimed ~72° down
   const projCentre = new THREE.Vector2(0.235, 0.578);
   const throwT = (projCentre.y + 0.05) / -lensDir.y; // to the desk top from the lens
   const pageAt = projCentre.x + lensDir.x * throwT; // metres in front of the arm base
-  w.push(...rect(armAt[0] - 0.105, armAt[2] + pageAt - 0.148, armAt[0] + 0.105, armAt[2] + pageAt + 0.148, top + 0.003)); // projected A4 page
+  const pageC = at(pageAt, 0);
+  w.push(...rect(pageC.x - 0.105, pageC.z - 0.148, pageC.x + 0.105, pageC.z + 0.148, top + 0.003)); // projected A4 page
 
   // Octagonal base plate (overhanging the back edge), its WX-250 label, the housing, two clamps.
   s.push(new THREE.CylinderGeometry(0.15, 0.15, plateT, 8).rotateY(Math.PI / 8).scale(1.1, 1, 0.9).translate(armAt[0], top + plateT / 2, armAt[2] - 0.03));
@@ -302,11 +307,11 @@ function alfredDesk(): ModelParts {
     const el = at(0.143, 0.322);
     const wr = at(0.111, 0.569);
     const tool = at(0.254, 0.502);
-    const side = v(1, 0, 0);
+    const side = v(Math.SQRT1_2, 0, Math.SQRT1_2);
     arm.solids.push(axle(sh, side, 0.035, 0.07, 24), link(sh, el, 0.04, 0.03), axle(el, side, 0.03, 0.06, 24));
     arm.solids.push(link(el, wr, 0.035, 0.03), axle(wr, side, 0.026, 0.05, 20), link(wr, tool, 0.04, 0.05));
     const p = at(projCentre.x, projCentre.y);
-    arm.solids.push(box(0.021, 0.098, 0.098, p.x + 0.03, p.y - 0.049, p.z)); // projector
+    arm.solids.push(box(0.098, 0.098, 0.098, p.x, p.y - 0.049, p.z)); // projector
   }
   // Motion-capture marker on the desk: dome with four balls on posts.
   const m = v(-0.02, top, 0.15);
@@ -318,7 +323,7 @@ function alfredDesk(): ModelParts {
     s.push(ball(0.008, tipPos));
   }
   w.push(...wire([[0.35, top + 0.1, -0.27], [0.4, top, -0.36], [0.5, 0, -0.38]])); // monitor cable
-  return { solids: s, wires: w, cad: [{ file: 'alfred-arm.glb', position: armAt, rotation: armTurn, withCad: kodak, fallback: arm }] };
+  return { solids: s, wires: w, cad: [{ file: 'alfred-arm.glb', position: armAt, rotation: armTurn, withCad: kodak, fallback: arm, crease: 55 }] };
 }
 
 /** iTrash: white three-bin cabinet, steel top, black sorting unit with camera tower and LED strip. */

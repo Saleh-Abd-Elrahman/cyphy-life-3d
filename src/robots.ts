@@ -47,7 +47,7 @@ export async function finalParts(robot: RobotSpec, files: Record<string, string>
         // Mount the file and the parts drawn with it, in the slot's frame.
         const extra = slot.withCad?.solids.map((e) => e.clone()) ?? [];
         for (const geo of [...g, ...extra]) geo.rotateY(THREE.MathUtils.degToRad(slot.rotation ?? 0)).translate(...slot.position);
-        pieces[i + 1] = cadParts([...g, ...extra]);
+        pieces[i + 1] = { ...cadParts([...g, ...extra]), crease: slot.crease ?? CAD_CREASE };
       } catch (err) {
         console.warn(`Could not load ${slot.file}; keeping the stand-in.`, err);
       }

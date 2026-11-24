@@ -143,9 +143,9 @@
     },
     "robot": {
       "position": [
-        -1.3,
+        -1.9,
         0,
-        -3.3
+        -1.0
       ],
       "rotation": 180,
       "shape": "dj-booth"
