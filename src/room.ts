@@ -83,6 +83,7 @@ function silhouette(geometry: THREE.BufferGeometry, color: number, widthPx: numb
     uniforms: {
       color: { value: new THREE.Color(color) },
       width: { value: widthPx },
+      opacity: { value: 1 },
       resolution: { value: new THREE.Vector2(1, 1) },
     },
     vertexShader: /* glsl */ `
@@ -96,8 +97,9 @@ function silhouette(geometry: THREE.BufferGeometry, color: number, widthPx: numb
       }`,
     fragmentShader: /* glsl */ `
       uniform vec3 color;
+      uniform float opacity;
       void main() {
-        gl_FragColor = vec4(color, 1.0);
+        gl_FragColor = vec4(color, opacity);
         #include <colorspace_fragment>
       }`,
   });

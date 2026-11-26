@@ -6,6 +6,7 @@ import * as THREE from 'three';
 // cyphy.life and manufacturer datasheets where known; see CREDITS.md.
 
 import type { RobotShape } from './ui';
+import { ARENA } from './room';
 
 /** `crease`: edge angle in degrees; CAD uses a higher one so tessellation facets don't show as dashes. */
 export type ModelParts = { solids: THREE.BufferGeometry[]; wires: number[]; crease?: number; cad?: CadSlot[] };
@@ -96,56 +97,78 @@ function desk(w: number, d: number, h = 0.74): THREE.BufferGeometry[] {
   return parts;
 }
 
-/** OptiTrack-style motion-capture camera (Prime series body ≈ 126 × 126 × 88 mm) on a tripod. */
-function mocapCamera(x: number, z: number, aimAt: V3, mast = 1.9): ModelParts {
-  const head = v(x, mast + 0.08, z);
-  const dir = aimAt.clone().sub(head).normalize();
-  const body = new THREE.BoxGeometry(0.126, 0.126, 0.088)
-    .lookAt(dir)
-    .translate(head.x, head.y, head.z);
-  const lens = axle(head.clone().addScaledVector(dir, 0.06), dir, 0.035, 0.035, 16);
-  const ring = axle(head.clone().addScaledVector(dir, 0.08), dir, 0.05, 0.008, 20);
-  const solids = [body, lens, ring, cyl(0.012, mast - 0.35, x, 0.35, z, 18), cyl(0.02, 0.05, x, mast, z, 18)];
-  const wires: number[] = [];
-  for (let i = 0; i < 3; i++) {
-    const a = (i / 3) * 2 * Math.PI;
-    solids.push(rod(v(x, 0.4, z), v(x + 0.38 * Math.cos(a), 0, z + 0.38 * Math.sin(a)), 0.009));
-  }
-  wires.push(...wire([[x, mast, z], [x + 0.05, mast - 0.4, z + 0.02], [x + 0.12, 0, z + 0.1]])); // cable
-  return { solids, wires };
-}
-
-/** Short-throw projector (Optoma UHD35STx ≈ 316 × 108 × 244 mm), lens on the front face (+z). */
-function projector(): THREE.BufferGeometry[] {
-  return [
-    box(0.316, 0.108, 0.244, 0, 0, 0),
-    axle(v(0.07, 0.055, 0.127), v(0, 0, 1), 0.04, 0.02, 20), // lens barrel
-    axle(v(0.07, 0.055, 0.139), v(0, 0, 1), 0.03, 0.006, 20),
-    box(0.08, 0.004, 0.03, -0.08, 0.107, 0.06), // control panel
-    ...[-0.12, 0.12].flatMap((x) => [-0.1, 0.1].map((z) => cyl(0.012, 0.012, x, -0.012, z, 8))), // feet
+/**
+ * The OptiTrack rig, from lab photos, in room coordinates: a black box truss across the whole lab on
+ * four corner towers (a perimeter frame with two inner beams along x and one along z), and 16 Prime
+ * IR cameras on the inner beams over the tracked area, aimed at its centre.
+ * Returned as small pieces (0.5 m beam lengths, towers, cameras) so the view can fade or cut away
+ * the ones in front of a machine (src/truss.ts).
+ */
+export function optitrackRig(): ModelParts[] {
+  const X = [-7.55, 1.15]; // truss footprint: ROOM (src/room.ts), just inside the walls
+  const Z = [-7.9, 2.0];
+  const C = ARENA; // tracked area (the floor tape); a machine in each corner
+  const Y = 2.45; // bottom chords; estimated, the lab ceiling isn't measured
+  const S = 0.25; // box-truss section
+  const pieces: ModelParts[] = [];
+  const zIn = [Z[0] + (Z[1] - Z[0]) / 3, Z[0] + (2 * (Z[1] - Z[0])) / 3];
+  const xMid = (X[0] + X[1]) / 2;
+  // Beams as [start, end] on the centre line, cut into 0.5 m lengths of whole lacing bays.
+  const beams: [V3, V3][] = [
+    ...[Z[0], ...zIn, Z[1]].map((z): [V3, V3] => [v(X[0], 0, z), v(X[1], 0, z)]),
+    ...[X[0], xMid, X[1]].map((x): [V3, V3] => [v(x, 0, Z[0]), v(x, 0, Z[1])]),
   ];
-}
-
-/** A projector hung on a boom over a surface, pointing down at it; returns parts in world space. */
-function projectorOnBoom(base: V3, over: V3, height: number): ModelParts {
-  const tip = v(over.x, height, over.z);
-  const p = projector().map((g) => g.rotateX(Math.PI / 2).translate(tip.x - 0.07, tip.y - 0.12, tip.z - 0.055));
-  return {
-    solids: [
-      ...p,
-      cyl(0.025, height + 0.1, base.x, 0.04, base.z, 20), // mast
-      cyl(0.25, 0.04, base.x, 0, base.z, 24, 0.22), // weighted base
-      rod(v(base.x, height + 0.12, base.z), v(tip.x, height + 0.12, tip.z), 0.02), // boom
-      box(0.06, 0.12, 0.06, tip.x - 0.07, height + 0.0, tip.z - 0.12), // clamp to projector
-    ],
-    wires: wire([[base.x, height + 0.1, base.z], [base.x + 0.05, 0.5, base.z + 0.04], [base.x + 0.2, 0, base.z + 0.15]]),
+  for (const [a, b] of beams) {
+    const along = b.clone().sub(a).normalize();
+    const side = v(-along.z, 0, along.x).multiplyScalar(S / 2);
+    const chords = [-1, 1].flatMap((sy) => [-1, 1].map((ss) => v(0, Y + S / 2 + (sy * S) / 2, 0).addScaledVector(side, ss)));
+    const bays = Math.round(a.distanceTo(b) / S);
+    for (let k0 = 0; k0 < bays; k0 += 2) {
+      const k1 = Math.min(k0 + 2, bays);
+      const p0 = a.clone().lerp(b, k0 / bays);
+      const p1 = a.clone().lerp(b, k1 / bays);
+      const solids = chords.map((c) => rod(p0.clone().add(c), p1.clone().add(c), 0.024));
+      const wires: number[] = [];
+      for (const [i, j] of [[0, 1], [2, 3], [0, 2], [1, 3]]) {
+        const pts = [];
+        for (let k = k0; k <= k1; k++) pts.push(a.clone().lerp(b, k / bays).add(chords[k % 2 ? i : j]).toArray());
+        wires.push(...wire(pts)); // zig-zag lacing on the four faces
+      }
+      pieces.push({ solids, wires });
+    }
+  }
+  // Corner towers: four uprights with lacing, floor to the frame.
+  for (const x of X) for (const z of Z) {
+    const ups = [-1, 1].flatMap((sx) => [-1, 1].map((sz) => v(x + (sx * S) / 2, 0, z + (sz * S) / 2)));
+    const solids = [...ups.map((u) => rod(u, v(u.x, Y + S, u.z), 0.024)), box(0.5, 0.02, 0.5, x, 0, z)];
+    const wires: number[] = [];
+    const n = Math.round((Y + S) / S);
+    for (const [i, j] of [[0, 1], [2, 3], [0, 2], [1, 3]]) {
+      wires.push(...wire(Array.from({ length: n + 1 }, (_, k) => {
+        const u = ups[k % 2 ? i : j];
+        return [u.x, (k / n) * (Y + S), u.z];
+      })));
+    }
+    pieces.push({ solids, wires });
+  }
+  // Prime cameras (≈ 126 × 126 × 88 mm, IR ring round the lens) under the beams, aimed at the floor.
+  const aim = v((C.x0 + C.x1) / 2, 0, (C.z0 + C.z1) / 2);
+  const camera = (x: number, z: number) => {
+    const head = v(x, Y - 0.1, z);
+    const dir = aim.clone().sub(head).normalize();
+    pieces.push({
+      solids: [
+        box(0.03, 0.08, 0.03, x, Y - 0.06, z), // clamp and ball head
+        new THREE.BoxGeometry(0.126, 0.126, 0.088).lookAt(dir).translate(head.x, head.y, head.z),
+        axle(head.clone().addScaledVector(dir, 0.05), dir, 0.05, 0.012, 20), // IR ring
+      ],
+      wires: [],
+    });
   };
+  for (const z of zIn) for (const t of [0.03, 0.25, 0.45, 0.75, 0.97]) camera(C.x0 + t * (C.x1 - C.x0), z);
+  for (const t of [0.03, 0.15, 0.4, 0.6, 0.85, 0.97]) camera(xMid, C.z0 + t * (C.z1 - C.z0));
+  return pieces;
 }
-
-const merge = (...parts: ModelParts[]): ModelParts => ({
-  solids: parts.flatMap((p) => p.solids),
-  wires: parts.flatMap((p) => p.wires),
-});
 
 // ---------------------------------------------------------------------------------------------------
 
@@ -349,7 +372,7 @@ function itrash(): ModelParts {
   return { solids: s, wires: w };
 }
 
-/** DJESTHESIA: folding table with two decks and a four-channel mixer, cables, and a projector overhead. */
+/** DJESTHESIA: folding table with two decks and a four-channel mixer, and cables. */
 function djBooth(): ModelParts {
   const s: THREE.BufferGeometry[] = [];
   const w: number[] = [];
@@ -376,11 +399,10 @@ function djBooth(): ModelParts {
   s.push(box(0.12, 0.004, 0.008, 0, top + 0.08, 0.12)); // crossfader slot
   // Cables off the back of the table.
   for (const x of [-0.36, 0, 0.36]) w.push(...wire([[x, top + 0.04, -0.24], [x * 0.8, top - 0.05, -0.42], [x * 0.5 + 0.1, 0, -0.55]]));
-  // Projector on a boom behind the table, aimed down at it.
-  return merge({ solids: s, wires: w }, projectorOnBoom(v(0.95, 0, -0.65), v(0, 0, 0), 2.1));
+  return { solids: s, wires: w };
 }
 
-/** GAME: projection table with two tracked hand pucks, a short-throw projector and two mocap cameras. */
+/** GAME: projection table with two tracked hand pucks; its projectors and cameras are on the truss. */
 function gameTable(): ModelParts {
   const s: THREE.BufferGeometry[] = [];
   const w: number[] = [];
@@ -400,13 +422,7 @@ function gameTable(): ModelParts {
       s.push(ball(0.008, tipPos));
     }
   }
-  const aim = v(0, top, 0);
-  return merge(
-    { solids: s, wires: w },
-    projectorOnBoom(v(-0.95, 0, -0.55), v(0, 0, 0), 1.9),
-    mocapCamera(-1.0, 0.75, aim),
-    mocapCamera(1.0, -0.75, aim),
-  );
+  return { solids: s, wires: w };
 }
 
 
