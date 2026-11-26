@@ -71,7 +71,7 @@ Edit `src/projects.json` (checked by `npm test` against `src/projects.schema.jso
   and the list, but not in the scene.
   - `position`: `[x, y, z]` metres (edit mode prints these).
   - `shape`: a code-built model from `src/models.ts`: `tiago`, `rodeo`, `alfred-desk`, `itrash`,
-    `dj-booth`, `game-table` or `box`. A shape can mount official CAD parts (ALFRED's arm) and falls
+    `dj-booth`, `game-table`, `puppet-setup`, `botzo`, `once-setup` or `box`. A shape can mount official CAD parts (ALFRED's arm) and falls
     back to code geometry if a file is missing.
   - `model`: a whole-robot CAD file in `scans/cad/` (see the README there) that replaces the shape;
     falls back to `shape` if missing.

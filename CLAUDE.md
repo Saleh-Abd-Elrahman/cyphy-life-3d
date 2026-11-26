@@ -1,51 +1,69 @@
 # cyphy-life-3d
 
-A single-page website showcasing the robotics lab's work. The page is a 3D scan of the lab (made with
-PolyCAM) with the robots and setups in place. Clicking or tapping a project area opens a panel with the
-project NAME in bold capitals, a short blurb, and links (GitHub repos, publications, videos) where they
-exist. For public visitors (prospective students, collaborators, reviewers) and for showing on a screen
-in the lab. Solo repo.
+A single-page website showcasing the CyPhy Life lab's work (https://cyphy.life). The page is an
+isometric line drawing of the lab, traced from a PolyCAM scan, with each project's robot or setup drawn
+in place. Clicking or tapping one replaces the intro text with a project card: media, date, the project
+NAME in bold capitals, a short blurb, and links (project page, publication, pre-print, code, video)
+where they exist. For public visitors (prospective students, collaborators, reviewers) and for showing
+on a screen in the lab. Solo repo.
 
 ## Stack, and why
-- Vite + TypeScript + three.js: one static page, small bundle, fast on phones and the lab screen; no
-  server.
-- The scan is a GLB exported from PolyCAM, compressed for the web before it's committed. Raw exports stay
-  in `scans/raw/` (gitignored).
-- Project content lives in one data file, `src/projects.json`, so adding a project needs no code change.
-  A schema describes it, and a Vitest test validates the file against it.
+- Vite + TypeScript + three.js: one static page, fast on phones and the lab screen; no server.
+- The lab is simplified geometry in code (`src/room.ts`), drawn as clean edges: white solids hide the
+  lines behind them, robots also get a silhouette outline. The scan is only a tracing reference.
+- Each project's machine is official CAD where its license allows redistribution (`scans/cad/*.glb`,
+  built by `scripts/cad/`, credited in `CREDITS.md`, license texts in `LICENSES/`), otherwise built in
+  code (`src/models.ts`). A code setup can mount CAD (`CadSlot`) and falls back to code if a file is missing.
+- Project content and placement live in `src/projects.json` (`robot`: position in metres, rotation,
+  `shape` = code model, `model` = CAD file). A schema describes it; a Vitest test validates it.
 - Checks: ESLint, `tsc --noEmit`, Vitest.
 
-## Key decisions (2026-11-23)
-- One page only: the 3D scan is the site.
-- Panel format: NAME in bold capitals, blurb, then links (only the ones that exist).
-- Works on phones (touch: tap to open, drag to orbit, pinch to zoom) and on a large lab screen.
-- **Edit mode** (a key or URL flag): clicking the model prints the hit point's coordinates, ready to
-  paste into `projects.json`.
-- **Idle mode** for the lab screen: after ~30 s without input, slow orbit and auto-cycle through the
-  project panels; any input stops it.
-- **Fallback:** a plain list of the projects (NAME, blurb, links) for slow devices and screen readers.
-- **Privacy:** before any scan is published, check it for faces, whiteboards, monitors and papers, and
-  remove or blur them. Never commit an unchecked scan.
+## Key decisions
+- One page only; the drawing is the site. Style (2026-11-24): grey page, white solids, thin dark lines,
+  diorama slab, fixed isometric orthographic view that turns ±30° and eases back on release.
+- Our own take on the simonjeger.ch style: don't copy its artwork, illustrations or exact layout.
+- Machines are drawn at true size; small ones get padded invisible hit boxes, not enlarged models.
+  Clicks hit real geometry first, then the nearest hit box.
+- Card format: media, date, NAME in bold capitals, blurb, then only the links that exist. Selecting
+  updates `?project=<id>` (deep links for QR codes next to each robot).
+- Works on phones (scene above text; drag to turn, pinch to zoom) and on a large lab screen. Line
+  weight follows on-screen scale so detailed machines don't fill in on phones.
+- **Edit mode** (`E` or `?edit=1`): clicks print the hit point as `[x, y, z]`; in dev it overlays the
+  processed scan for tracing.
+- **Idle mode** for the lab screen: after ~30 s without input, gentle sway and cycle the cards; any input
+  stops it; no sway with reduced motion.
+- **Fallback:** a plain list (`?list=1`, no WebGL, and always present for screen readers).
+- **Privacy:** the scan is never shipped or committed: `scans/raw/` and `scans/lab.glb` are gitignored
+  and the overlay code is dev-only. The published page has no camera imagery.
+- Only content from cyphy.life; don't invent details. Eight projects: puppet, alfred, rodeo, djesthesia,
+  itrash, game, botzo, once (botzo and once are placeholders until the user supplies their content).
 - Hosting: not decided yet. Keep the build static so any static host works.
-- Build on a placeholder model until the PolyCAM scan exists.
 
-## First-version goal
-1. The lab scan loads, and you can orbit and zoom it.
-2. Each project area is clickable or tappable and opens its panel (NAME, blurb, links).
-3. All project content comes from `src/projects.json`, validated against its schema.
-4. Edit mode, idle mode and the plain-list fallback work.
-5. Works on a phone and on the lab screen.
-6. The published scan has passed the privacy check.
+## Gotchas
+- From the iso angle the 1.1 m front wall hides low objects within ~0.5 m of it; check placements near
+  the front and glass walls visually.
+- Small CAD parts merge into knots at scene scale (check at 1× DPR): turn the model to show its profile
+  and/or raise that CAD slot's `crease`.
+- After changing a model, run `npm run icons`.
+- The paprika3d test browser is shared with subagents and runs on a paused clock (timers and rAF never
+  fire in `game_eval`).
 
 ## Commands
 - install: `npm install`
 - dev: `npm run dev`
-- test: `npm test` (Vitest: projects.json schema, unique ids, https links)
+- test: `npm test` (Vitest: projects.json schema, unique ids, https links; URL flags, CAD lookup,
+  edit-mode formatting, idle timer)
 - lint / typecheck: `npm run lint` · `npm run typecheck`
 - build: `npm run build` → `dist/` (`npm run preview` to serve it)
+- icons: `npm run icons` → `icons/` (SVG + transparent 1024/2048 px PNGs; needs Chrome, `CHROME_PATH`)
+- scan: `npm run scan -- scans/raw/<file>.glb --scale 5 --rotate=-16.5 --ceiling 2.3` → `scans/lab.glb`
 - deploy: **TBD** (hosting not decided)
 
 ## Current state
-- 2026-11-23: created, not scaffolded.
-- 2026-11-23: scaffolded (5f0b78f). Placeholder 20 × 10 m lab with 0.5 m robot boxes, orbit and zoom,
-  2 dummy projects. Next: hotspots and panel (job 2). Build warns the bundle is over 500 kB (three.js).
+- 2026-11-23: created; scaffolded (5f0b78f); hotspots, panel, deep links, edit/idle modes, list view.
+- 2026-11-24: switched from the textured scan to an isometric line drawing traced from it (scale 5,
+  rotated 16.5°). Official CAD for TIAGo, RODEO (Panther 2 + ViperX 300S) and ALFRED's WidowX 250;
+  code-built iTrash, DJ booth, GAME table, ALFRED desk and RODEO station from lab photos. Icons exported.
+  Latest: 4fa4f7a.
+- Open: several dimensions are estimates (ALFRED plate and projector tilt, DJ gear, OptiTrack truss height and camera count,
+  GAME table, RODEO's top frame); hosting undecided; build warns over 500 kB (three.js).

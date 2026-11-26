@@ -45,7 +45,7 @@
             "maxItems": 3
           },
           "rotation": { "type": "number", "description": "Degrees about the vertical axis." },
-          "shape": { "enum": ["box", "tiago", "rodeo", "rodeo-station", "alfred-desk", "itrash", "dj-booth", "game-table"], "description": "Code-built model (src/models.ts), drawn when there is no CAD model." },
+          "shape": { "enum": ["box", "tiago", "rodeo", "rodeo-station", "alfred-desk", "itrash", "dj-booth", "game-table", "puppet-setup", "botzo", "once-setup"], "description": "Code-built model (src/models.ts), drawn when there is no CAD model." },
           "model": {
             "type": "string",
             "pattern": "^[A-Za-z0-9_.-]+\\.(glb|gltf|stl|GLB|GLTF|STL)$",

@@ -44,6 +44,30 @@ const furniture: Box[] = [
   [0.85, z0 + 0.1, 1.25, z1 - 0.3, 0.8], // long shelf along the glass wall
 ];
 
+// White cube shelving along the left wall (RODEO's side), from lab photos: two rows of open cubes,
+// some holding grey fabric bins. Cube size and length are estimates; it stops short of RODEO's station.
+export const CUBES = { x0, depth: 0.4, z0: -7.6, z1: -2.2, cube: 0.36, kick: 0.04, t: 0.02 };
+export const CUBES_TOP = CUBES.kick + 2 * CUBES.cube + CUBES.t; // height of the shelf's top
+{
+  const { depth, z0: a, z1: b, cube, kick, t } = CUBES;
+  const xb = x0 + depth;
+  const n = Math.round((b - a) / cube);
+  const pitch = (b - a) / n;
+  furniture.push([x0, a, xb, b, kick]); // plinth
+  for (let r = 0; r <= 2; r++) furniture.push([x0, a, xb, b, t, kick + r * cube]); // boards
+  for (let i = 0; i <= n; i++) {
+    const z = a + i * pitch;
+    furniture.push([x0, Math.max(a, z - t / 2), xb, Math.min(b, z + t / 2), 2 * cube, kick]); // dividers
+  }
+  for (let i = 0; i < n; i++) {
+    for (let r = 0; r < 2; r++) {
+      if ((i + r) % 3 === 2) continue; // some cubes open
+      const za = a + i * pitch + 0.03;
+      furniture.push([x0 + 0.04, za, xb - 0.02, za + pitch - 0.06, cube - 0.08, kick + t + r * cube]); // bin
+    }
+  }
+}
+
 // Tape on the floor around the OptiTrack tracked area: 4.5 × 7.65 m, centred in the room.
 export const ARENA = { x0: -5.45, x1: -0.95, z0: -6.775, z1: 0.875 };
 

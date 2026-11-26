@@ -28,13 +28,11 @@
     },
     "robot": {
       "position": [
-        -5.0,
+        -4.8,
         0,
-        -2.95
+        -0.3
       ],
-      "rotation": 35,
-      "shape": "tiago",
-      "model": "tiago.glb"
+      "shape": "puppet-setup"
     }
   },
   {
@@ -214,6 +212,54 @@
         -6.3
       ],
       "shape": "game-table"
+    }
+  },
+  {
+    "id": "botzo",
+    "name": "BOTZO",
+    "date": "",
+    "blurb": "Botzo is an open, modular legged robot platform for students and enthusiasts to simulate, build and program a quadruped, with a target cost under 500 euros.",
+    "links": {
+      "page": {
+        "label": "Project page",
+        "url": "https://ieroboticsailab.github.io/botzo/"
+      },
+      "github": {
+        "label": "Code",
+        "url": "https://github.com/IERoboticsAILab/botzo"
+      },
+      "video": {
+        "label": "Video",
+        "url": "https://www.youtube.com/@Botzoie"
+      }
+    },
+    "media": {
+      "type": "image",
+      "url": "https://ieroboticsailab.github.io/botzo/assets/BOTZO_BEAUTY.jpeg"
+    },
+    "robot": {
+      "position": [
+        -7.55,
+        0.78,
+        -4.6
+      ],
+      "rotation": 90,
+      "shape": "botzo"
+    }
+  },
+  {
+    "id": "once",
+    "name": "ONCE",
+    "date": "",
+    "blurb": "",
+    "robot": {
+      "position": [
+        0.0,
+        0,
+        -3.2
+      ],
+      "rotation": 90,
+      "shape": "once-setup"
     }
   }
 ]

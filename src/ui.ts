@@ -2,7 +2,7 @@
 
 export type Link = { label: string; url: string };
 export type LinkKind = 'page' | 'publication' | 'preprint' | 'github' | 'video';
-export type RobotShape = 'box' | 'tiago' | 'rodeo' | 'rodeo-station' | 'alfred-desk' | 'itrash' | 'dj-booth' | 'game-table';
+export type RobotShape = 'box' | 'tiago' | 'rodeo' | 'rodeo-station' | 'alfred-desk' | 'itrash' | 'dj-booth' | 'game-table' | 'puppet-setup' | 'botzo' | 'once-setup';
 export type Project = {
   id: string;
   name: string;

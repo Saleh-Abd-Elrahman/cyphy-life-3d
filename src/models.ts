@@ -513,6 +513,174 @@ function rodeoStation(): ModelParts {
   };
 }
 
+/**
+ * PUPPET's table-to-shelf task (arXiv 2611.26350): TIAGo picks a plastic cylinder off a table and
+ * places it on a shelf, starting from a home pose 1.7 m from the table. The cylinder and the robot's
+ * base carry OptiTrack marker clusters. Sizes of the table, shelf and cylinder aren't given; these
+ * are estimates. Frame: the table at -z, TIAGo facing it from +z, the shelf to TIAGo's side at +x,
+ * perpendicular to its heading and facing it (it turns 90° to place the cylinder).
+ */
+function puppetSetup(): ModelParts {
+  const s: THREE.BufferGeometry[] = [];
+  const w: number[] = [];
+  const top = 0.74;
+  const tableZ = -0.85;
+  s.push(...table(1.2, 0.6, top, 0, tableZ));
+  // Plastic cylinder with a rigid-body marker cluster on top.
+  const c = v(-0.15, top, tableZ + 0.05);
+  s.push(cyl(0.035, 0.12, c.x, c.y, c.z, 20));
+  const markers = (at: V3, r: number, n: number, stem: number) => {
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * 2 * Math.PI + 0.4;
+      const tip = v(at.x + r * Math.cos(a), at.y + stem * (1 + (i % 2) * 0.5), at.z + r * Math.sin(a));
+      w.push(...wire([[at.x, at.y, at.z], tip.toArray()]));
+      s.push(ball(0.007, tip));
+    }
+  };
+  markers(v(c.x, c.y + 0.12, c.z), 0.03, 4, 0.03);
+  // TIAGo at its home pose facing the table (official model; the code one if the file is missing).
+  const home: [number, number, number] = [0, 0, tableZ + 1.7];
+  // Open shelf unit to TIAGo's side, shelves facing it: four posts, four boards.
+  const [shelfX, shelfZ] = [1.25, home[2] - 0.5];
+  const [sw, sd, sh] = [0.8, 0.4, 1.2];
+  for (const dx of [-1, 1]) for (const dz of [-1, 1]) s.push(box(0.03, sh, 0.03, shelfX + (dx * (sd - 0.03)) / 2, 0, shelfZ + (dz * (sw - 0.03)) / 2));
+  for (const y of [0.08, 0.45, 0.82, sh - 0.02]) s.push(box(sd, 0.02, sw, shelfX, y, shelfZ));
+  const base: ModelParts = { solids: [], wires: [] }; // marker cluster on the mobile base, in the file's frame
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * 2 * Math.PI + 0.3;
+    const tip = v(-0.12 + 0.05 * Math.cos(a), 0.33 + (i % 2) * 0.02, 0.05 * Math.sin(a));
+    base.solids.push(ball(0.008, tip), rod(v(-0.12, 0.3, 0), tip, 0.003));
+  }
+  return {
+    solids: s,
+    wires: w,
+    cad: [{ file: 'tiago.glb', position: home, rotation: 90, withCad: base, fallback: place(tiago(), home, 180) }],
+  };
+}
+
+/**
+ * BOTZO: small quadruped robot dog, from lab photos: black 3D-printed box body with a chamfered face
+ * and two crescent eyes, a hip servo at each corner driving a two-bar leg with a red rubber foot,
+ * standing on a white display stand. Sizes estimated from its DS3225 servos (≈ 40 × 20 × 40 mm).
+ * Front +z. Base (the stand's foot) on y = 0.
+ */
+function botzo(): ModelParts {
+  const s: THREE.BufferGeometry[] = [];
+  const w: number[] = [];
+  const [L, W, H] = [0.3, 0.13, 0.1]; // body
+  const y0 = 0.2; // body underside, on the stand posts; the feet just clear the shelf
+  // Stand: base plate and two posts.
+  s.push(box(0.12, 0.01, 0.2, 0, 0, 0));
+  for (const z of [-0.06, 0.06]) s.push(cyl(0.008, y0 - 0.01, 0, 0.01, z, 12));
+  // Body, with the front corners chamfered like the printed shell.
+  const shape = new THREE.Shape();
+  const c = 0.025;
+  shape.moveTo(-W / 2, 0).lineTo(W / 2, 0).lineTo(W / 2, H - c).lineTo(W / 2 - c, H).lineTo(-W / 2 + c, H).lineTo(-W / 2, H - c).closePath();
+  s.push(new THREE.ExtrudeGeometry(shape, { depth: L, bevelEnabled: false }).translate(0, y0, -L / 2));
+  // Face: crescent eyes; slots along the sides.
+  const fz = L / 2 + 0.001;
+  for (const x of [-0.03, 0.03]) {
+    w.push(...wire(Array.from({ length: 13 }, (_, i) => {
+      const a = (i / 12) * 2 * Math.PI;
+      return [x + 0.012 * Math.cos(a), y0 + 0.06 + 0.012 * Math.sin(a), fz];
+    })));
+  }
+  for (const side of [-1, 1]) {
+    for (let k = 0; k < 4; k++) {
+      const z = -0.09 + k * 0.06;
+      w.push(...wire([[side * (W / 2 + 0.001), y0 + 0.05, z - 0.015], [side * (W / 2 + 0.001), y0 + 0.07, z + 0.015]]));
+    }
+  }
+  // Legs, as on the project site's photo: hip servo, short thigh back towards the body's middle,
+  // long shin down and out to a red foot, at each corner.
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const hip = v(sx * (W / 2 + 0.02), y0 + 0.03, sz * (L / 2 - 0.05));
+      s.push(box(0.04, 0.04, 0.05, hip.x, hip.y - 0.02, hip.z)); // servo
+      const knee = v(hip.x + sx * 0.012, hip.y - 0.03, hip.z - sz * 0.07);
+      const foot = v(knee.x + sx * 0.008, 0.015, knee.z + sz * 0.08);
+      s.push(link(hip, knee, 0.025, 0.012), link(knee, foot, 0.025, 0.012));
+      s.push(ball(0.014, foot));
+    }
+  }
+  return { solids: s, wires: w };
+}
+
+/**
+ * ONCE: accessible robot-assisted microwave cell, from lab photos. A sit-stand desk with a Kinova-style
+ * arm on a black base plate, a black microwave (door open), the grey accessible control box (big red
+ * STOP, HOME/OPEN/START buttons, time knob), a food container in a black handled holder on a round
+ * tray, a joystick and mini PC, blue tape marking the work area, and a black board at the left end
+ * with a depth camera on a short tripod. Sizes are estimates. Front +z.
+ */
+function onceSetup(): ModelParts {
+  const s: THREE.BufferGeometry[] = [];
+  const w: number[] = [];
+  const top = 0.74;
+  const [DW, DD] = [1.6, 0.8];
+  s.push(...desk(DW, DD, top));
+  // Blue tape: a rectangle round the container's spot and a line across the desk.
+  w.push(...rect(-0.15, -0.05, 0.35, 0.4, top + 0.001));
+  w.push(...wire([[-0.3, top + 0.001, -DD / 2], [-0.3, top + 0.001, DD / 2]]));
+  // Kinova-style arm on its base plate, reaching over the container.
+  const b = v(-0.5, top, -0.22);
+  s.push(box(0.26, 0.02, 0.26, b.x, top, b.z));
+  const joints = [
+    v(b.x, top + 0.02, b.z),
+    v(b.x, top + 0.32, b.z),
+    v(b.x + 0.12, top + 0.55, b.z + 0.02),
+    v(b.x + 0.45, top + 0.48, b.z + 0.05),
+    v(b.x + 0.56, top + 0.25, b.z + 0.2),
+    v(b.x + 0.6, top + 0.15, b.z + 0.32),
+  ];
+  const radii = [0.05, 0.045, 0.04, 0.035, 0.03];
+  joints.slice(1).forEach((j, i) => {
+    s.push(rod(joints[i], j, radii[i]));
+    s.push(axle(j, j.clone().sub(joints[i]), radii[i] + 0.006, 0.025, 24)); // grey ring at the joint
+  });
+  const wrist = joints[joints.length - 1];
+  for (const a of [0, 2.1, 4.2]) {
+    const tip = v(wrist.x + 0.035 * Math.cos(a), wrist.y - 0.08, wrist.z + 0.035 * Math.sin(a));
+    s.push(link(wrist, tip, 0.018, 0.012)); // three fingers
+  }
+  // Microwave at the back right, door open towards the arm.
+  const m = v(0.48, top, -0.16);
+  const [mw, mh, md] = [0.46, 0.27, 0.36];
+  s.push(box(mw, mh, md, m.x, top, m.z));
+  const fz = m.z + md / 2 + 0.001;
+  w.push(...wire([[m.x - mw / 2 + 0.03, top + 0.03, fz], [m.x + 0.08, top + 0.03, fz], [m.x + 0.08, top + mh - 0.03, fz], [m.x - mw / 2 + 0.03, top + mh - 0.03, fz], [m.x - mw / 2 + 0.03, top + 0.03, fz]])); // cavity
+  for (const y of [0.18, 0.08]) s.push(axle(v(m.x + 0.16, top + y, fz), v(0, 0, 1), 0.025, 0.02, 20)); // knobs
+  const hinge = v(m.x - mw / 2, top, fz);
+  s.push(box(0.32, mh - 0.01, 0.025, 0, 0, 0).translate(0.16, 0, 0).rotateY(Math.PI * 0.55).translate(hinge.x, hinge.y, hinge.z)); // door
+  // Control box at the front right: big red STOP on an orange ring, small buttons, time knob.
+  const k = v(0.55, top, 0.25);
+  s.push(box(0.22, 0.07, 0.16, k.x, top, k.z));
+  s.push(cyl(0.035, 0.004, k.x, top + 0.07, k.z + 0.02, 24), cyl(0.024, 0.018, k.x, top + 0.074, k.z + 0.02, 20));
+  for (const dx of [-0.07, 0.07]) s.push(cyl(0.008, 0.006, k.x + dx, top + 0.07, k.z + 0.03, 12));
+  s.push(cyl(0.014, 0.022, k.x + 0.05, top + 0.07, k.z - 0.045, 16)); // time knob
+  w.push(...wire([[k.x + 0.11, top + 0.05, k.z - 0.02], [k.x + 0.2, top, k.z - 0.05], [k.x + 0.25, 0.3, k.z - 0.1], [k.x + 0.3, 0, k.z - 0.1]])); // USB cable
+  // Food container in its handled holder on a round black tray.
+  const f = v(0.1, top, 0.17);
+  s.push(cyl(0.14, 0.015, f.x, top, f.z, 32));
+  s.push(box(0.17, 0.07, 0.17, f.x, top + 0.015, f.z));
+  s.push(link(v(f.x - 0.1, top + 0.015, f.z), v(f.x - 0.1, top + 0.11, f.z), 0.05, 0.01));
+  s.push(link(v(f.x + 0.1, top + 0.015, f.z), v(f.x + 0.1, top + 0.11, f.z), 0.05, 0.01));
+  s.push(box(0.2, 0.01, 0.05, f.x, top + 0.11, f.z)); // strap over the lid
+  s.push(cyl(0.006, 0.04, f.x, top + 0.12, f.z, 10), cyl(0.025, 0.008, f.x, top + 0.16, f.z, 20)); // orange grip
+  // Joystick and mini PC at the back left.
+  s.push(box(0.07, 0.03, 0.09, -0.62, top, 0.02), cyl(0.008, 0.07, -0.62, top + 0.03, 0.02, 10), cyl(0.014, 0.02, -0.62, top + 0.1, 0.02, 12));
+  s.push(box(0.12, 0.05, 0.12, -0.25, top, -0.28));
+  // Black board standing at the left end, with a depth camera on a short tripod on the desk.
+  s.push(box(0.03, 1.15, 0.5, -DW / 2 - 0.04, 0, -0.05), box(0.25, 0.03, 0.3, -DW / 2 - 0.04, 0, -0.05));
+  const t = v(-0.7, top, 0.25);
+  s.push(cyl(0.008, 0.28, t.x, top, t.z, 10), box(0.09, 0.025, 0.025, t.x, top + 0.28, t.z));
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * 2 * Math.PI;
+    w.push(...wire([[t.x, top + 0.06, t.z], [t.x + 0.07 * Math.cos(a), top, t.z + 0.07 * Math.sin(a)]]));
+  }
+  return { solids: s, wires: w };
+}
+
 export const MODELS: Record<RobotShape, () => ModelParts> = {
   box: () => ({ solids: [box(0.5, 0.8, 0.5)], wires: [] }),
   tiago,
@@ -522,4 +690,7 @@ export const MODELS: Record<RobotShape, () => ModelParts> = {
   itrash,
   'dj-booth': djBooth,
   'game-table': gameTable,
+  'puppet-setup': puppetSetup,
+  botzo,
+  'once-setup': onceSetup,
 };
