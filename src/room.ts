@@ -44,8 +44,8 @@ const furniture: Box[] = [
   [0.85, z0 + 0.1, 1.25, z1 - 0.3, 0.8], // long shelf along the glass wall
 ];
 
-// Tape on the floor around the test arena.
-const arena = { x0: -5.4, x1: -0.9, z0: -5.65, z1: 2.0 };
+// Tape on the floor around the OptiTrack tracked area: 4.5 × 7.65 m, centred in the room.
+export const ARENA = { x0: -5.45, x1: -0.95, z0: -6.775, z1: 0.875 };
 
 export function boxGeometry([a, b, c, d, h, y = 0]: Box): THREE.BufferGeometry {
   return new THREE.BoxGeometry(c - a, h, d - b).translate((a + c) / 2, y + h / 2, (b + d) / 2);
@@ -137,7 +137,7 @@ export function buildRoom(style: Style) {
   group.add(solids.group);
 
   const y = 0.002;
-  const { x0: a, x1: b, z0: c, z1: d } = arena;
+  const { x0: a, x1: b, z0: c, z1: d } = ARENA;
   group.add(drawLines([a, y, c, b, y, c, b, y, c, b, y, d, b, y, d, a, y, d, a, y, d, a, y, c], style.tape, style.linewidth));
   return group;
 }

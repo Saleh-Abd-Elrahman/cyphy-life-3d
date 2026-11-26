@@ -66,11 +66,12 @@
     },
     "robot": {
       "position": [
-        -6.2,
+        -4.95,
         0,
-        -7.3
+        -5.85
       ],
-      "shape": "alfred-desk"
+      "shape": "alfred-desk",
+      "rotation": 90
     }
   },
   {
@@ -143,11 +144,11 @@
     },
     "robot": {
       "position": [
-        -1.9,
+        -1.45,
         0,
-        -1.0
+        -0.15
       ],
-      "rotation": 180,
+      "rotation": 270,
       "shape": "dj-booth"
     }
   },
@@ -208,9 +209,9 @@
     },
     "robot": {
       "position": [
-        -2.52,
+        -1.75,
         0,
-        -5.11
+        -6.3
       ],
       "shape": "game-table"
     }
