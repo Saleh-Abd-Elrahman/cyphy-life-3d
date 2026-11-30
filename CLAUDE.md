@@ -32,6 +32,11 @@ on a screen in the lab. Solo repo.
   processed scan for tracing.
 - **Idle mode** for the lab screen: after ~30 s without input, gentle sway and cycle the cards; any input
   stops it; no sway with reduced motion.
+- **Stories** (`src/stories.ts`): an 8 s loop on every setup, from its card/paper/video; GAME, BOTZO and
+  ONCE are neutral loops until they have content. Moving CAD is a `moving` CadSlot the story drives.
+  Reduced motion holds each story's key frame (the icons show it too). Scan lines draw over the truss.
+- **Focus:** selecting a project (or its pill in the index under the intro) eases the camera in on
+  everywhere its story goes; closing eases out; idle mode stays on the whole room.
 - **Fallback:** a plain list (`?list=1`, no WebGL, and always present for screen readers).
 - **Privacy:** the scan is never shipped or committed: `scans/raw/` and `scans/lab.glb` are gitignored
   and the overlay code is dev-only. The published page has no camera imagery.
@@ -65,5 +70,7 @@ on a screen in the lab. Solo repo.
   rotated 16.5°). Official CAD for TIAGo, RODEO (Panther 2 + ViperX 300S) and ALFRED's WidowX 250;
   code-built iTrash, DJ booth, GAME table, ALFRED desk and RODEO station from lab photos. Icons exported.
   Latest: 4fa4f7a.
+- 2026-11-30: stories + select-to-zoom + project index (mechanisms from milan-website). Dev-only
+  `window.__storyAt(t)` freezes the stories for checks (paprika3d's paused clock).
 - Open: several dimensions are estimates (ALFRED plate and projector tilt, DJ gear, OptiTrack truss height and camera count,
   GAME table, RODEO's top frame); hosting undecided; build warns over 500 kB (three.js).

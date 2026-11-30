@@ -82,7 +82,8 @@ export function boxGeometry([a, b, c, d, h, y = 0]: Box): THREE.BufferGeometry {
  */
 export function drawSolids(geometries: THREE.BufferGeometry[], style: Style, outline = false, wires: number[] = [], crease = 30) {
   const group = new THREE.Group();
-  const merged = mergeGeometries(geometries.map(plain));
+  // A piece can be wires only (a story's rays and scan lines).
+  const merged = geometries.length ? mergeGeometries(geometries.map(plain)) : new THREE.BufferGeometry();
   const faces = new THREE.Mesh(
     merged,
     new THREE.MeshBasicMaterial({ color: style.paper, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
@@ -90,7 +91,7 @@ export function drawSolids(geometries: THREE.BufferGeometry[], style: Style, out
   const edges = geometries.flatMap((g) => [...new THREE.EdgesGeometry(g, crease).attributes.position.array]);
   const lines = drawLines([...edges, ...wires], style.ink, style.linewidth);
   group.add(faces, lines);
-  const hull = outline ? silhouette(merged, style.ink, style.linewidth) : null;
+  const hull = outline && geometries.length ? silhouette(merged, style.ink, style.linewidth) : null;
   if (hull) group.add(hull);
   return { group, faces, lines, hull };
 }

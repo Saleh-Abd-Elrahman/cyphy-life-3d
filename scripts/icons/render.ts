@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import projectsData from '../../src/projects.json';
 import { CAD_FILES, finalParts } from '../../src/robots';
+import { buildStory, storyKeyFrame } from '../../src/stories';
 import type { ModelParts } from '../../src/models';
 import type { Project } from '../../src/ui';
 
@@ -155,7 +156,8 @@ const r1 = (n: number) => Math.round(n * 10) / 10;
 
 async function drawIcon(renderer: THREE.WebGLRenderer, project: Project) {
   const robot = project.robot!;
-  const pieces: ModelParts[] = await finalParts(robot, CAD_FILES);
+  const story = await buildStory(robot, CAD_FILES);
+  const pieces: ModelParts[] = [...(await finalParts(robot, CAD_FILES)), ...(story ? storyKeyFrame(story) : [])];
   const turn = new THREE.Matrix4().makeRotationY(THREE.MathUtils.degToRad(robot.rotation ?? 0));
   const solidsOf = (p: ModelParts) => p.solids.map((g) => plain(g).applyMatrix4(turn));
   const all = mergeGeometries(pieces.flatMap(solidsOf));

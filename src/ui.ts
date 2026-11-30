@@ -85,6 +85,11 @@ export function createIdle(opts: {
 }
 
 /** Optional media, NAME, date, blurb, then only the links that exist. Text via textContent, never HTML. */
+/** Label for the project index: the name up to its first colon. */
+export function shortName(p: Project): string {
+  return p.name.split(':')[0].trim();
+}
+
 export function projectContent(p: Project, heading: 'h2' | 'h3', headingId?: string, withMedia = false): DocumentFragment {
   const frag = document.createDocumentFragment();
   if (withMedia && p.media) {

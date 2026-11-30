@@ -24,6 +24,7 @@ export type CadSlot = {
   withCad?: ModelParts;
   fallback: ModelParts;
   crease?: number; // edge angle for this file; higher draws only its strong edges (small parts)
+  moving?: boolean; // drawn by the setup's story, which drives it about (src/stories.ts)
 };
 
 type V3 = THREE.Vector3;
@@ -58,6 +59,26 @@ const rod = (a: V3, b: V3, r: number) => axle(a.clone().add(b).multiplyScalar(0.
 
 /** Low-poly ball (tracking markers): reads as a small round dot. */
 const ball = (r: number, c: V3) => new THREE.IcosahedronGeometry(r, 0).translate(c.x, c.y, c.z);
+
+/** Dashed line from a to b as line segments. */
+export function dashed(a: V3, b: V3, dash = 0.08, gap = 0.06): number[] {
+  const len = a.distanceTo(b);
+  const out: number[] = [];
+  for (let t = 0; t < len; t += dash + gap) out.push(...a.clone().lerp(b, t / len).toArray(), ...a.clone().lerp(b, Math.min(t + dash, len) / len).toArray());
+  return out;
+}
+
+/** Dashed horizontal arc round (cx, cz) at height y, radius r, from angle a0 to a1 (radians, x towards z). */
+export function dashedArc(cx: number, y: number, cz: number, r: number, a0: number, a1: number): number[] {
+  const n = Math.max(4, Math.round((Math.abs(a1 - a0) * r) / 0.07));
+  const p = (k: number) => {
+    const a = a0 + ((a1 - a0) * k) / n;
+    return [cx + r * Math.cos(a), y, cz + r * Math.sin(a)];
+  };
+  const out: number[] = [];
+  for (let i = 0; i < n; i += 2) out.push(...p(i), ...p(Math.min(i + 1, n)));
+  return out;
+}
 
 /** Polyline as line segments. */
 const wire = (points: number[][]) => points.slice(1).flatMap((p, i) => [...points[i], ...p]);
@@ -173,7 +194,7 @@ export function optitrackRig(): ModelParts[] {
 // ---------------------------------------------------------------------------------------------------
 
 /** TIAGo (PAL Robotics), used until the official model loads: round base, lifting torso, 7-DOF arm, head. */
-function tiago(): ModelParts {
+export function tiago(): ModelParts {
   const s: THREE.BufferGeometry[] = [];
   const w: number[] = [];
   s.push(cyl(0.27, 0.06, 0, 0.02, 0, 32)); // base skirt
@@ -262,6 +283,9 @@ function rodeo(): ModelParts {
   return { solids: s, wires: w };
 }
 
+/** Story anchors in ALFRED's desk frame, set by alfredDesk(): the projected page, projector lens, webcam. */
+export const ALFRED = { page: v(0, 0, 0), lens: v(0, 0, 0), webcam: v(0, 0, 0) };
+
 /** ALFRED: desk with monitor and keyboard, the desktop arm holding a projector, the page it projects on. */
 function alfredDesk(): ModelParts {
   const s: THREE.BufferGeometry[] = [];
@@ -292,6 +316,11 @@ function alfredDesk(): ModelParts {
   const throwT = (projCentre.y + 0.05) / -lensDir.y; // to the desk top from the lens
   const pageAt = projCentre.x + lensDir.x * throwT; // metres in front of the arm base
   const pageC = at(pageAt, 0);
+  ALFRED.page.set(pageC.x, top + 0.003, pageC.z);
+  // Arm-frame points (x forward, y up, z to the side) in the desk's frame: its z axis points back-left.
+  const armPoint = (x: number, y: number, z: number) => at(x, y).add(v(-Math.SQRT1_2 * z, 0, -Math.SQRT1_2 * z));
+  ALFRED.lens.copy(armPoint(projCentre.x + lensDir.x * 0.056, projCentre.y + lensDir.y * 0.056, 0.03));
+  ALFRED.webcam.copy(armPoint(0.12, 0.6, 0.085));
   w.push(...rect(pageC.x - 0.105, pageC.z - 0.148, pageC.x + 0.105, pageC.z + 0.148, top + 0.003)); // projected A4 page
 
   // Octagonal base plate (overhanging the back edge), its WX-250 label, the housing, two clamps.
@@ -455,6 +484,9 @@ function officeChair(x: number, z: number): ModelParts {
   return { solids: s, wires: w };
 }
 
+/** RODEO's station frame: the charger's front, the Panther docked (facing -z), desk top. */
+export const RODEO = { charger: v(-1.3, 0.3, -0.19), dock: v(-1.3, 0, 0.23), top: 0.74 };
+
 /**
  * RODEO's station, from the lab photos: a white desk against the wall with two monitors, laptop,
  * tablet, keyboard and mouse, an office chair, and the WiBotic wireless charger (white enclosure with
@@ -509,8 +541,24 @@ function rodeoStation(): ModelParts {
   return {
     solids: [...s, ...officeChair(0.0, 0.72).solids],
     wires: [...w, ...officeChair(0.0, 0.72).wires],
-    cad: [{ file: 'rodeo.glb', position: robotAt, rotation: 90, withCad: pad, fallback: place(rodeo(), robotAt, 90) }],
+    cad: [{ file: 'rodeo.glb', position: robotAt, rotation: 90, withCad: pad, fallback: place(rodeo(), robotAt, 90), moving: true }],
   };
+}
+
+/** PUPPET's setup frame: table top and depth, the cylinder's spot, TIAGo's home, the shelf. */
+export const PUPPET = { top: 0.74, tableZ: -0.85, home: v(0, 0, 0.85), shelf: v(1.25, 0, 0.35), boards: [0.08, 0.45, 0.82, 1.18] };
+
+/** The plastic cylinder (12 cm) with its rigid-body marker cluster on top, base at the origin. */
+export function puppetCylinder(): ModelParts {
+  const s: THREE.BufferGeometry[] = [cyl(0.035, 0.12, 0, 0, 0, 20)];
+  const w: number[] = [];
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * 2 * Math.PI + 0.4;
+    const tip = v(0.03 * Math.cos(a), 0.12 + 0.03 * (1 + (i % 2) * 0.5), 0.03 * Math.sin(a));
+    w.push(...wire([[0, 0.12, 0], tip.toArray()]));
+    s.push(ball(0.007, tip));
+  }
+  return { solids: s, wires: w };
 }
 
 /**
@@ -526,18 +574,7 @@ function puppetSetup(): ModelParts {
   const top = 0.74;
   const tableZ = -0.85;
   s.push(...table(1.2, 0.6, top, 0, tableZ));
-  // Plastic cylinder with a rigid-body marker cluster on top.
-  const c = v(-0.15, top, tableZ + 0.05);
-  s.push(cyl(0.035, 0.12, c.x, c.y, c.z, 20));
-  const markers = (at: V3, r: number, n: number, stem: number) => {
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * 2 * Math.PI + 0.4;
-      const tip = v(at.x + r * Math.cos(a), at.y + stem * (1 + (i % 2) * 0.5), at.z + r * Math.sin(a));
-      w.push(...wire([[at.x, at.y, at.z], tip.toArray()]));
-      s.push(ball(0.007, tip));
-    }
-  };
-  markers(v(c.x, c.y + 0.12, c.z), 0.03, 4, 0.03);
+  // The plastic cylinder (puppetCylinder) and TIAGo are drawn by the story, which carries out the task.
   // TIAGo at its home pose facing the table (official model; the code one if the file is missing).
   const home: [number, number, number] = [0, 0, tableZ + 1.7];
   // Open shelf unit to TIAGo's side, shelves facing it: four posts, four boards.
@@ -554,7 +591,7 @@ function puppetSetup(): ModelParts {
   return {
     solids: s,
     wires: w,
-    cad: [{ file: 'tiago.glb', position: home, rotation: 90, withCad: base, fallback: place(tiago(), home, 180) }],
+    cad: [{ file: 'tiago.glb', position: home, rotation: 90, withCad: base, fallback: place(tiago(), home, 180), moving: true }],
   };
 }
 
@@ -591,19 +628,24 @@ function botzo(): ModelParts {
       w.push(...wire([[side * (W / 2 + 0.001), y0 + 0.05, z - 0.015], [side * (W / 2 + 0.001), y0 + 0.07, z + 0.015]]));
     }
   }
-  // Legs, as on the project site's photo: hip servo, short thigh back towards the body's middle,
-  // long shin down and out to a red foot, at each corner.
-  for (const sx of [-1, 1]) {
-    for (const sz of [-1, 1]) {
-      const hip = v(sx * (W / 2 + 0.02), y0 + 0.03, sz * (L / 2 - 0.05));
-      s.push(box(0.04, 0.04, 0.05, hip.x, hip.y - 0.02, hip.z)); // servo
-      const knee = v(hip.x + sx * 0.012, hip.y - 0.03, hip.z - sz * 0.07);
-      const foot = v(knee.x + sx * 0.008, 0.015, knee.z + sz * 0.08);
-      s.push(link(hip, knee, 0.025, 0.012), link(knee, foot, 0.025, 0.012));
-      s.push(ball(0.014, foot));
-    }
-  }
+  // Hip servos at each corner; the legs swing from them (botzoLeg, drawn by the story).
+  for (const hip of BOTZO.hips) s.push(box(0.04, 0.04, 0.05, hip.x, hip.y - 0.02, hip.z));
   return { solids: s, wires: w };
+}
+
+/** BOTZO's hips (body frame as in botzo()), front left, front right, back left, back right. */
+export const BOTZO = {
+  hips: [[-1, 1], [1, 1], [-1, -1], [1, -1]].map(([sx, sz]) => v(sx * (0.13 / 2 + 0.02), 0.2 + 0.03, sz * (0.3 / 2 - 0.05))),
+};
+
+/**
+ * One leg, as on the project site's photo, in its hip's frame: short thigh back towards the body's
+ * middle, long shin down and out to a red foot (sx: side, sz: front +1 / back -1).
+ */
+export function botzoLeg(sx: number, sz: number, hipY = 0.23): ModelParts {
+  const knee = v(sx * 0.012, -0.03, -sz * 0.07);
+  const foot = v(knee.x + sx * 0.008, 0.015 - hipY, knee.z + sz * 0.08);
+  return { solids: [link(v(0, 0, 0), knee, 0.025, 0.012), link(knee, foot, 0.025, 0.012), ball(0.014, foot)], wires: [] };
 }
 
 /**

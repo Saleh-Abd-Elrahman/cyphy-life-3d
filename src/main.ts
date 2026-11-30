@@ -5,9 +5,10 @@ import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import projectsData from './projects.json';
 import { buildRoom, type Style } from './room';
 import { createTruss } from './truss';
+import { BLUE_STORIES, STORY_PERIOD, buildStory, drawStory, type Story } from './stories';
 import { CAD_FILES, createRobot, finalParts, initialParts, type Robot } from './robots';
 import {
-  IDLE_CYCLE_MS, IDLE_TIMEOUT_MS, createIdle, formatPoint, parseParams, projectContent, type Project,
+  IDLE_CYCLE_MS, IDLE_TIMEOUT_MS, createIdle, formatPoint, parseParams, projectContent, shortName, type Project,
 } from './ui';
 
 // Isometric view: camera at the +x/+z corner looking down at 35.3°, no perspective.
@@ -89,13 +90,24 @@ function init3D(renderer: THREE.WebGLRenderer) {
   let hovered: string | null = null;
   let selected: Project | null = null;
   const refresh = () => {
-    for (const [id, r] of robots) r.setState(id === selected?.id ? 'selected' : id === hovered ? 'hover' : 'idle');
+    // A selected setup with a blue story stays in ink (the camera zooms in on it instead), so the blue stays distinct.
+    const blue = (id: string) => BLUE_STORIES.has(projects.find((p) => p.id === id)?.robot?.shape ?? '');
+    for (const [id, r] of robots) r.setState(id === selected?.id ? (blue(id) ? 'idle' : 'selected') : id === hovered ? 'hover' : 'idle');
     renderer.domElement.style.cursor = hovered ? 'pointer' : '';
     const focused = robots.get(hovered ?? selected?.id ?? '');
     const bounds = new THREE.Box3();
     focused?.root.children.forEach((c) => c.name !== 'hit' && bounds.expandByObject(c)); // drawn parts, not the padded hit box
     truss.focus(focused ? bounds : null);
   };
+
+  // Animated stories (one per setup); with reduced motion they hold their key frame.
+  const stories: Story[] = [];
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const timer = new THREE.Timer();
+  let frozenAt: number | null = null; // dev only: window.__storyAt(seconds | null) holds every story at that time
+  if (import.meta.env.DEV) Object.assign(window, { __storyAt: (t: number | null) => (frozenAt = t) });
+  const storyTime = (s: Story) => (reducedMotion.matches ? s.key : frozenAt ?? timer.getElapsed());
+  reducedMotion.addEventListener('change', () => stories.forEach((s) => s.update(storyTime(s))));
 
   for (const p of projects) {
     if (!p.robot) continue;
@@ -133,10 +145,26 @@ function init3D(renderer: THREE.WebGLRenderer) {
       r.set(pieces);
       place();
     });
+    buildStory(p.robot, CAD_FILES).then((story) => {
+      if (!story) return;
+      drawStory(story, style, r);
+      r.root.traverse(weighLines);
+      // The focus frames everywhere the story goes over its loop, so it stays put while the story plays.
+      const reach = new THREE.Box3();
+      for (let t = 0; t < STORY_PERIOD; t += 0.25) {
+        story.update(t);
+        reach.union(new THREE.Box3().setFromObject(r.root));
+      }
+      r.root.userData.reach = reach;
+      story.update(storyTime(story));
+      stories.push(story);
+      place(); // the story's moving hardware counts for the marker
+      if (selected?.id === p.id) focusOn(p); // a deep link focused before the story was drawn
+    });
   }
 
   // Selecting a project swaps the intro text for its card and highlights its robot.
-  function select(p: Project | null, opts: { focus?: boolean } = {}) {
+  function select(p: Project | null, opts: { focus?: boolean; zoom?: boolean } = {}) {
     const previous = selected;
     selected = p;
     intro.hidden = !!p;
@@ -148,13 +176,31 @@ function init3D(renderer: THREE.WebGLRenderer) {
       $('#card-body').replaceChildren(content);
       if (opts.focus) $('#card-title').focus();
     } else if (opts.focus && previous) {
-      targets.get(previous.id)?.focus();
+      (targets.get(previous.id) ?? indexLinks.get(previous.id))?.focus();
     }
     const q = new URLSearchParams(location.search);
     if (p) q.set('project', p.id);
     else q.delete('project');
     history.replaceState(null, '', `${location.pathname}${q.size ? `?${q}` : ''}`);
+    focusOn(opts.zoom === false ? null : p);
     refresh();
+  }
+
+  // Project index under the intro: a pill per project.
+  const indexLinks = new Map<string, HTMLAnchorElement>();
+  for (const p of projects) {
+    const a = document.createElement('a');
+    a.href = `?project=${p.id}`;
+    a.textContent = shortName(p);
+    a.addEventListener('click', (e) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // let new-tab clicks through
+      e.preventDefault();
+      select(p, { focus: true });
+    });
+    const li = document.createElement('li');
+    li.append(a);
+    $('#project-index ul').append(li);
+    indexLinks.set(p.id, a);
   }
   card.querySelector('.close')!.addEventListener('click', (e) => select(null, { focus: (e as MouseEvent).detail === 0 }));
   window.addEventListener('keydown', (e) => {
@@ -169,7 +215,7 @@ function init3D(renderer: THREE.WebGLRenderer) {
   controls.minAzimuthAngle = ISO_AZIMUTH - TURN;
   controls.maxAzimuthAngle = ISO_AZIMUTH + TURN;
   controls.minZoom = 1;
-  controls.maxZoom = 4;
+  controls.maxZoom = 10; // high enough for the focus on small setups on phones
   const bounds = new THREE.Box3().setFromObject(lab);
   controls.target.copy(bounds.getCenter(new THREE.Vector3()));
   const setAzimuth = (a: number) => {
@@ -183,8 +229,51 @@ function init3D(renderer: THREE.WebGLRenderer) {
 
   // After a drag: ease back to the isometric angle (default), or stay where released (?release=stay).
   let easing = false;
-  controls.addEventListener('start', () => (easing = false));
+  controls.addEventListener('start', () => {
+    easing = false;
+    focusing = false; // the visitor takes over the view
+  });
   controls.addEventListener('end', () => (easing = params.release === 'ease'));
+
+  // Focus: selecting a project eases the camera in until its whole setup (story included) fills the
+  // stage; selecting another glides straight there; closing eases back to the whole room. With reduced
+  // motion the view jumps. Idle mode (the lab screen) keeps the whole room in view.
+  const home = controls.target.clone();
+  const view = { target: home.clone(), zoom: 1 };
+  let focusing = false;
+  const FIT_MARGIN = 1.15;
+  const isoView = new THREE.PerspectiveCamera(); // only its orientation matters: the isometric view
+  isoView.position.setFromSphericalCoords(100, ISO_POLAR, ISO_AZIMUTH);
+  isoView.lookAt(0, 0, 0);
+  isoView.updateMatrixWorld();
+  function focusOn(p: Project | null) {
+    const r = p ? robots.get(p.id) : undefined;
+    if (r) {
+      const box = (r.root.userData.reach as THREE.Box3 | undefined) ?? new THREE.Box3().setFromObject(r.root);
+      const extent = new THREE.Box3();
+      for (let i = 0; i < 8; i++) {
+        const c = new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z);
+        extent.expandByPoint(c.applyMatrix4(isoView.matrixWorldInverse));
+      }
+      const size = extent.getSize(new THREE.Vector3()).multiplyScalar(FIT_MARGIN);
+      view.target.copy(box.getCenter(new THREE.Vector3()));
+      view.zoom = THREE.MathUtils.clamp(Math.min((camera.right - camera.left) / size.x, (camera.top - camera.bottom) / size.y), 1, controls.maxZoom);
+    } else {
+      view.target.copy(home);
+      view.zoom = 1;
+    }
+    focusing = true;
+    if (reducedMotion.matches) stepFocus(1);
+  }
+  /** Moves the view a fraction k of the way to the focus goal, keeping the current angle. */
+  function stepFocus(k: number) {
+    const a = azimuth();
+    controls.target.lerp(view.target, k);
+    camera.zoom += (view.zoom - camera.zoom) * k;
+    camera.updateProjectionMatrix();
+    setAzimuth(a);
+    if (controls.target.distanceTo(view.target) < 1e-3 && Math.abs(camera.zoom - view.zoom) < 1e-3) focusing = false;
+  }
 
   // Fit the room to the stage for every angle the user can turn to, so nothing clips while rotating.
   const corners = [0, 1, 2, 3, 4, 5, 6, 7].map(
@@ -197,6 +286,8 @@ function init3D(renderer: THREE.WebGLRenderer) {
     labels.setSize(width, height);
     const aspect = width / height;
     const current = azimuth();
+    const target = controls.target.clone();
+    controls.target.copy(home); // fit the whole room, wherever the view is focused
     let halfW = 0;
     let halfH = 0;
     for (const a of [ISO_AZIMUTH - TURN, ISO_AZIMUTH, ISO_AZIMUTH + TURN]) {
@@ -207,6 +298,7 @@ function init3D(renderer: THREE.WebGLRenderer) {
         halfH = Math.max(halfH, Math.abs(v.y));
       }
     }
+    controls.target.copy(target);
     setAzimuth(current);
     const half = Math.max(halfH, halfW / aspect) * 1.04;
     Object.assign(camera, { left: -half * aspect, right: half * aspect, top: half, bottom: -half });
@@ -300,7 +392,6 @@ function init3D(renderer: THREE.WebGLRenderer) {
   });
 
   // Idle mode for the lab screen: gentle sway (unless reduced motion) and cycle through the projects.
-  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   let swaying = false;
   let idleSelected = false;
   const idle = createIdle({
@@ -312,7 +403,7 @@ function init3D(renderer: THREE.WebGLRenderer) {
       swaying = !reducedMotion.matches;
     },
     onShow: (i) => {
-      select(projects[i]);
+      select(projects[i], { zoom: false });
       idleSelected = true;
     },
     onStop: () => {
@@ -338,13 +429,15 @@ function init3D(renderer: THREE.WebGLRenderer) {
     if (Math.abs(k - lineScale) < 0.02) return;
     lineScale = k;
     style.linewidth = baseLinewidth * k;
-    lab.traverse((o) => {
-      if (o instanceof LineSegments2) o.material.linewidth = style.linewidth;
-    });
-    refresh();
+    scene.traverse(weighLines);
+    refresh(); // the machines' own lines, by state
   };
-
-  const timer = new THREE.Timer();
+  // Weighted story marks (scan and sweep lines) don't thin as far as the lab: they must read from the room view.
+  function weighLines(o: THREE.Object3D) {
+    if (!(o instanceof LineSegments2)) return;
+    const w = o.userData.weight as number | undefined;
+    o.material.linewidth = w ? baseLinewidth * Math.max(lineScale, 0.75) * w : style.linewidth;
+  }
   renderer.setAnimationLoop((time) => {
     timer.update(time);
     const dt = timer.getDelta();
@@ -357,8 +450,10 @@ function init3D(renderer: THREE.WebGLRenderer) {
       easing = Math.abs(ISO_AZIMUTH - next) > 1e-4;
       setAzimuth(easing ? next : ISO_AZIMUTH);
     }
+    if (focusing) stepFocus(1 - Math.exp(-dt * 4));
     controls.update();
     updateLineScale();
+    for (const s of stories) s.update(storyTime(s));
     truss.update(camera, dt);
     renderer.render(scene, camera);
     labels.render(scene, camera);

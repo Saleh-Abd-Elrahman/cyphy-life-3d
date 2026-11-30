@@ -53,6 +53,7 @@
       .project-links a { display: inline-block; padding: 8px 14px; border: 1.5px solid var(--ink); border-radius: 999px;
         color: var(--ink); text-decoration: none; font-weight: 600; font-size: 0.85rem; }
       .project-links a:hover { border-color: var(--blue); color: var(--blue); }
+      #project-index .project-links { margin: 0; max-width: 36rem; }
 
       /* Invisible keyboard/touch target on each robot; shows a ring only when focused from the keyboard. */
       .robot-target { pointer-events: auto; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%;
@@ -84,7 +85,8 @@
           <h1>CyPhy Life</h1>
           <p>The Cyber-Physical Life Research Group works on artificial intelligence, automation, robotics and
             human-computer interaction, at IE University.</p>
-          <p class="hint">Click a robot to see its project.</p>
+          <p class="hint">Click a robot to see its project, or pick one here:</p>
+          <nav id="project-index" aria-label="All projects"><ul class="project-links"></ul></nav>
         </div>
         <article id="card" aria-labelledby="card-title" hidden>
           <button class="close" type="button" aria-label="Close project">×</button>
