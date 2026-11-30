@@ -463,8 +463,83 @@ function officeChair(x: number, z: number): ModelParts {
   return { solids: s, wires: w };
 }
 
-/** RODEO's station frame: the charger's front, the Panther docked (facing -z), desk top, the trash it picks up. */
-export const RODEO = { charger: v(-1.3, 0.3, -0.19), dock: v(-1.3, 0, 0.23), top: 0.74, item: v(-0.9, 0, 1.6) }; // item: the can on the floor, clear of the chair
+/**
+ * The floor iTrash at RODEO's station, from the user's photos: a long, low plywood box, its top a
+ * panel sloping down to the front with three round openings in a row, a raised hood at the wall end.
+ * Size estimated against the floor tiles and chair wheels: 1.1 m long (0.88 m box + 0.22 m hood),
+ * 0.35 m deep, 0.30 m high at the front and 0.38 m at the back, hood 0.52 m, openings 0.22 m across.
+ * Built in its own frame (front, the low edge, towards +x; hood at the +z end), then placed by BIN_AT:
+ * on the floor between the desk and the cube shelving, hood against the wall, front towards the desk
+ * (and the viewer), so the Panther comes at it from the room end. Away from the front wall, which would hide it.
+ */
+const BIN = { xf: 0.175, xb: -0.175, hf: 0.3, hb: 0.38, z0: -0.44, z1: 0.44, hood: 0.22, hoodH: 0.52, r: 0.11, t: 0.015 };
+const BIN_AT = new THREE.Matrix4().makeRotationY(Math.PI).setPosition(1.225, 0, 0.24); // bin frame -> station frame
+const binSlope = new THREE.Vector3(BIN.xb - BIN.xf, BIN.hb - BIN.hf, 0); // front edge to back edge, along the top
+const binNormal = new THREE.Vector3(-binSlope.y, -binSlope.x, 0).normalize(); // up and towards the front
+const binOpening = (i: number) => v(BIN.xf + binSlope.x / 2, BIN.hf + binSlope.y / 2, BIN.z0 + ((BIN.z1 - BIN.z0) * (2 * i + 1)) / 6);
+const CAN_SLOT = 0; // the opening the can goes in (the one at the room end)
+const inStation = (p: V3) => p.clone().applyMatrix4(BIN_AT);
+
+/** RODEO's station frame: the charger's front, the Panther docked (facing -z), desk top, the trash it picks up, the floor iTrash. */
+export const RODEO = {
+  charger: v(-1.3, 0.3, -0.19),
+  dock: v(-1.3, 0, 0.23),
+  top: 0.74,
+  item: v(-0.9, 0, 1.6), // the can on the floor, clear of the chair
+  bin: [1.225 - BIN.xf, 0.24 - BIN.z1 - BIN.hood, 1.225 - BIN.xb, 0.24 - BIN.z0] as const, // footprint (x0, z0, x1, z1)
+  binTop: BIN.hb, // highest point of the box (the hood stands at z < bin z0 + hood)
+  hoodTop: BIN.hoodH,
+  slot: inStation(binOpening(CAN_SLOT)), // centre of the can's opening, on the top panel
+  slotR: BIN.r,
+  normal: binNormal.clone().transformDirection(BIN_AT),
+  sensor: inStation(v(BIN.xb + 0.02, BIN.hb, binOpening(CAN_SLOT).z)), // its sensor's base
+};
+
+/** The floor iTrash (see BIN), placed in the station frame. */
+function floorItrash(): ModelParts {
+  const { xf, xb, hf, hb, z0, z1, hood, hoodH, r, t } = BIN;
+  const s: THREE.BufferGeometry[] = [];
+  const w: number[] = [];
+  const D = xf - xb;
+  const L = z1 - z0;
+  // Side profile (x, y) extruded along z: the box's ends and dividers, and the hood.
+  const profile = (top: number, front: number, thick: number, z: number) => {
+    const sh = new THREE.Shape([new THREE.Vector2(xf, 0), new THREE.Vector2(xb, 0), new THREE.Vector2(xb, top), new THREE.Vector2(xf, front)]);
+    return new THREE.ExtrudeGeometry(sh, { depth: thick, bevelEnabled: false }).translate(0, 0, z);
+  };
+  s.push(box(D, t, L, xb + D / 2, 0, z0 + L / 2)); // floor
+  s.push(box(t, hf, L, xf - t / 2, 0, z0 + L / 2), box(t, hb, L, xb + t / 2, 0, z0 + L / 2)); // front, back
+  for (const k of [0, 1, 2, 3]) s.push(profile(hb, hf, t, z0 + (L * k) / 3 - (k === 3 ? t : 0))); // ends and dividers
+  // Top panel: sloping, three openings. Built flat (u along z, along the slope), then laid on the box.
+  const Ls = binSlope.length();
+  const panel = new THREE.Shape([new THREE.Vector2(z0, 0), new THREE.Vector2(z1, 0), new THREE.Vector2(z1, Ls), new THREE.Vector2(z0, Ls)]);
+  for (let i = 0; i < 3; i++) panel.holes.push(new THREE.Path().absarc(binOpening(i).z, Ls / 2, r, 0, 2 * Math.PI, true));
+  const lay = new THREE.Matrix4().makeBasis(v(0, 0, 1), binSlope.clone().normalize(), binNormal.clone().negate()).setPosition(xf, hf, 0); // top face flush with the walls
+  s.push(new THREE.ExtrudeGeometry(panel, { depth: 0.012, bevelEnabled: false, curveSegments: 12 }).applyMatrix4(lay));
+  // Raised hood at the wall end, open towards the lane, the webcam inside looking out at whoever comes.
+  const hz = z1 + hood / 2;
+  s.push(profile(hoodH, hoodH - 0.08, 0.012, z1), profile(hoodH, hoodH - 0.08, 0.012, z1 + hood - 0.012)); // sides
+  s.push(box(t, hoodH, hood, xb + t / 2, 0, hz)); // back
+  s.push(link(v(xb, hoodH, hz), v(xf, hoodH - 0.08, hz), hood, 0.012)); // roof
+  s.push(box(D, hf, hood, xb + D / 2, 0, hz)); // electronics bay under the camera
+  s.push(box(0.03, 0.025, 0.08, xf - 0.06, hf + 0.04, hz)); // webcam
+  s.push(axle(v(xf - 0.04, hf + 0.052, hz), v(1, 0.2, 0), 0.01, 0.012, 12)); // lens
+  // Three ultrasonic sensors (yellow) on the back edge, one per opening.
+  for (let i = 0; i < 3; i++) s.push(cyl(0.016, 0.05, xb + 0.02, hb, binOpening(i).z, 14));
+  w.push(...wire([[xb + 0.02, hb + 0.05, binOpening(0).z], [xb - 0.01, hb + 0.02, z1 + 0.05], [xb - 0.01, hb, z1 + 0.1]])); // sensor cable
+  // White conduit along the back top edge, down the far end and along the base.
+  const cz = z0 - 0.015;
+  s.push(rod(v(xb - 0.012, hb - 0.02, z1 + hood), v(xb - 0.012, hb - 0.02, cz), 0.011));
+  s.push(rod(v(xb - 0.012, hb - 0.02, cz), v(xb - 0.012, 0.012, cz), 0.011), rod(v(xb - 0.012, 0.012, cz), v(xf, 0.012, cz), 0.011));
+  // Power cable from under the hood to a power strip on the floor.
+  const px = xf + 0.1;
+  s.push(box(0.06, 0.04, 0.3, px, 0, z1));
+  w.push(...wire([[xf, 0.08, z1 + hood - 0.03], [xf + 0.05, 0.01, z1 + hood - 0.02], [px, 0.01, z1 + 0.15], [px, 0.02, z1 + 0.14]]));
+  const p = new THREE.Vector3();
+  const wires = w.slice();
+  for (let i = 0; i < wires.length; i += 3) p.fromArray(wires, i).applyMatrix4(BIN_AT).toArray(wires, i);
+  return { solids: s.map((g) => g.applyMatrix4(BIN_AT)), wires };
+}
 
 /**
  * RODEO's station, from the lab photos: a white desk against the wall with two monitors, laptop,
@@ -516,7 +591,8 @@ function rodeoStation(): ModelParts {
 
   // The Panther (docked in front of the charger at RODEO.dock) and its arm move in the story (src/stories.ts).
   const chair = officeChair(0.0, 0.72);
-  return { solids: [...s, ...chair.solids], wires: [...w, ...chair.wires] };
+  const bin = floorItrash();
+  return { solids: [...s, ...chair.solids, ...bin.solids], wires: [...w, ...chair.wires, ...bin.wires] };
 }
 
 /** PUPPET's setup frame: table top and depth, the cylinder's spot, TIAGo's home, the shelf. */

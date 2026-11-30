@@ -89,5 +89,8 @@ on a screen in the lab. Solo repo.
 - 2026-11-30: PUPPET/RODEO ported from milan-website (jointed TIAGo, Panther + ViperX; RODEO stows the can
   on its deck since iTrash is at the far wall here); ALFRED rebuilt (jointed WidowX, overhead camera, full
   story); DJESTHESIA rebuilt (fluid, gloves, EQ drawing). PUPPET's table moved back 5 cm (wrist clearance).
+- 2026-11-30: floor iTrash (from the user's photos, 1.1 × 0.35 × 0.30–0.38 m, hood 0.52 m) between RODEO's desk
+  and the cube shelving; RODEO (10 s loop) now strafes there and drops the can through the room-end opening
+  (rim and sensor light up) instead of stowing it. Far-wall iTrash unchanged.
 - Open: several dimensions are estimates (ALFRED plate and projector tilt, DJ gear, OptiTrack truss height and camera count,
   GAME table, RODEO's top frame); hosting undecided; build warns over 500 kB (three.js).

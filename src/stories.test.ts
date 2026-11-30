@@ -76,13 +76,13 @@ describe('PUPPET and RODEO', () => {
     tool.clone().applyMatrix4(rig.mats[rig.mats.length - 1]).applyMatrix4(base.matrix),
   ];
 
-  it('TIAGo and the Panther never drive into furniture or each other; arms stay out of tables and boards', async () => {
-    const { PUPPET } = await import('./models');
+  it('TIAGo and the Panther never drive into furniture, the floor iTrash or each other; arms stay out of tables, boards and the bin', async () => {
+    const { PUPPET, RODEO } = await import('./models');
     const build = async (id: string) => (await buildStory((projects as Project[]).find((x) => x.id === id)!.robot!, {}))!;
     const puppet = await build('puppet');
     const rodeo = await build('rodeo');
     const P = puppet.root.userData.puppet as { base: THREE.Object3D; rig: Rig; tool: THREE.Vector3 };
-    const R = rodeo.root.userData.rodeo as { robot: THREE.Object3D; rig: Rig; tool: THREE.Vector3 };
+    const R = rodeo.root.userData.rodeo as { robot: THREE.Object3D; rig: Rig; tool: THREE.Vector3; period: number };
     const TIAGO_R = 0.28; // base radius with a margin
     const table = [-0.6, PUPPET.tableZ - 0.3, 0.6, PUPPET.tableZ + 0.3];
     const shelf = [PUPPET.shelf.x - 0.2, PUPPET.shelf.z - 0.4, PUPPET.shelf.x + 0.2, PUPPET.shelf.z + 0.4];
@@ -90,9 +90,12 @@ describe('PUPPET and RODEO', () => {
     const desk = [-0.8, -0.45, 0.8, 0.4];
     const charger = [-1.5, -0.45, -1.1, -0.18];
     const chair = new THREE.Vector3(0, 0, 0.72);
+    const bin = [...RODEO.bin];
+    const hoodZ = bin[1] + 0.22; // the hood stands between bin z0 and here
+    const binCorners = [[bin[0], bin[1]], [bin[2], bin[1]], [bin[2], bin[3]], [bin[0], bin[3]]].map(([x, z]) => new THREE.Vector3(x, 0, z));
     const [hl, hw] = [0.41, 0.43]; // Panther 2: half length and width, wheels included
     const toPuppet = roomOf('puppet').invert().multiply(roomOf('rodeo')); // RODEO frame -> PUPPET frame
-    for (let t = 0; t < STORY_PERIOD; t += 0.05) {
+    for (let t = 0; t < Math.max(STORY_PERIOD, R.period); t += 0.05) {
       const at = `${t.toFixed(2)} s`;
       puppet.update(t);
       rodeo.update(t);
@@ -107,11 +110,23 @@ describe('PUPPET and RODEO', () => {
       const m = R.robot.matrix;
       const rim = [[-hl, -hw], [hl, -hw], [hl, hw], [-hl, hw], [0, -hw], [0, hw], [-hl, 0], [hl, 0]].map(([x, z]) => new THREE.Vector3(x, 0, z).applyMatrix4(m));
       for (const q of rim) {
-        expect(inRect(q, desk, 0) || inRect(q, charger, 0), `Panther in the desk or charger at ${at}`).toBe(false);
+        expect(inRect(q, desk, 0) || inRect(q, charger, 0) || inRect(q, bin, 0.02), `Panther in the desk, charger or bin at ${at}`).toBe(false);
         expect(q.distanceTo(chair) > 0.33, `Panther in the chair at ${at}`).toBe(true);
         expect(q.clone().applyMatrix4(toPuppet).distanceTo(tiago) > TIAGO_R, `Panther meets TIAGo at ${at}`).toBe(true);
       }
-      for (const q of joints(R.rig, R.robot, R.tool)) expect(q.y, `ViperX through the floor at ${at}`).toBeGreaterThan(0.02);
+      if (Math.abs(t - 5.6) < 1e-6) {
+        const tip = joints(R.rig, R.robot, R.tool).at(-1)!;
+        expect(tip.distanceTo(RODEO.slot.clone().setY(RODEO.slot.y + 0.14)), `gripper not over the can's opening at ${at}`).toBeLessThan(0.01);
+      }
+      const inv = m.clone().invert();
+      for (const c of binCorners) {
+        const q = c.clone().applyMatrix4(inv);
+        expect(Math.abs(q.x) < hl && Math.abs(q.z) < hw, `the bin's corner in the Panther at ${at}`).toBe(false);
+      }
+      for (const q of joints(R.rig, R.robot, R.tool)) {
+        expect(q.y, `ViperX through the floor at ${at}`).toBeGreaterThan(0.02);
+        if (inRect(q, bin, 0.03)) expect(q.y, `ViperX in the bin at ${at}`).toBeGreaterThan((q.z < hoodZ + 0.03 ? RODEO.hoodTop : RODEO.binTop) + 0.03);
+      }
     }
   });
 });

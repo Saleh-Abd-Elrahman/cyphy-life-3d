@@ -489,33 +489,32 @@ function alfredStory(arm: THREE.BufferGeometry[][] | null): Story {
 }
 
 // RODEO's Panther + ViperX 300S. Arm poses solved offline (least squares on the official URDF): folded
-// "sleep", above and at the trash on the floor and carrying it (from milan-website), and above and at
-// its spot on the deck behind the arm (src/ik.ts).
+// "sleep", above and at the trash on the floor and carrying it (from milan-website). Over the floor
+// iTrash's opening the poses are solved once at build (src/ik.ts), gripper pointing down.
 const VX = {
   sleep: [0, -1.88, 1.5, 0, 0.8, 0],
   floorAbove: [0, 0.951, 0.208, 0, 0.411, 0],
   floor: [0, 1.257, -0.01, 0, 0.323, 0],
   carry: [0, -0.772, 0.88, 0, 0.185, 0],
-  deckAbove: [-2.583, 0.07, 0.074, 0, 1.426, 0],
-  deck: [-2.583, 0.199, 0.326, 0, 1.046, 0],
 };
 const VX_TOOL = V(0.1072, 0, 0); // between the fingertips, in the gripper body's frame
 const PANTHER_FLOOR = 0.192; // base_link above the floor (wheel radius)
 const PANTHER = new THREE.Matrix4().makeTranslation(0, PANTHER_FLOOR, 0).multiply(Z_UP_TO_Y_UP);
 const ARM_MOUNT = PANTHER.clone().multiply(new THREE.Matrix4().makeTranslation(0.2, 0, 0.19)); // on the deck, forward
+const RODEO_PERIOD = 10;
 
 /**
  * RODEO (pre-print Sec. IV): the organization's task is cleaning, the robot does it and is paid for it.
- * The Panther undocks and turns to face the room, its ViperX picks a can off the floor and stows it on
- * the deck; it submits the job as proof to the DAO (a pulse up to the chain over the desk), a new block is
- * added and it is paid a token. Its battery has run down doing the work, so it drives back to the
- * charger, pays the token for charging, and the battery fills. Joint by joint from the official URDFs
- * (src/chain.ts); mechanism and motion from milan-website. (There, the can goes into iTrash beside the
- * desk; in this lab iTrash stands at the far wall, so the robot keeps it on its deck.)
+ * The Panther undocks and turns to face the room, its ViperX picks a can off the floor; it drives to the
+ * floor iTrash past the desk and drops the can through its opening, whose sensor lights up. It
+ * submits the job as proof to the DAO (a pulse up to the chain over the desk), a new block is added and
+ * it is paid a token. Its battery has run down doing the work, so it drives back to the charger, pays the
+ * token for charging, and the battery fills. Joint by joint from the official URDFs (src/chain.ts);
+ * mechanism and motion from milan-website.
  */
 function rodeoStory(panther: THREE.BufferGeometry[] | null, arm: THREE.BufferGeometry[][] | null): Story {
   const { root, pieces, add } = storyKit();
-  const { dock, charger, item } = RODEO;
+  const { dock, charger, item, slot, slotR, normal, sensor } = RODEO;
   const robot = new THREE.Object3D();
   robot.matrixAutoUpdate = false;
   root.add(robot);
@@ -527,21 +526,41 @@ function rodeoStory(panther: THREE.BufferGeometry[] | null, arm: THREE.BufferGeo
   const rig = chainRig(arm ?? [], VX300S as Chain, robot, ARM_MOUNT, { crease: 40 });
   pieces.push(...rig.pieces);
   const pick = [item.x, item.z - 0.6, FACE_ROOM]; // the can 0.6 m ahead, the arm towards the viewer
+  const LANE = 1.55; // strafing past the chair (mecanum wheels), clear of PUPPET
+  const atBin = [slot.x, RODEO.bin[3] + 0.475, FACE_WALL]; // front bumper 6.5 cm from the bin's end, the opening straight ahead
   const BASE: [number, number[]][] = [
     [0, [dock.x, dock.z, FACE_WALL]],
     [0.6, [dock.x, 0.8, FACE_WALL]],
     [1.4, pick],
-    [4.2, pick],
-    [5.2, [dock.x, 0.8, FACE_WALL]],
-    [5.9, [dock.x, dock.z, FACE_WALL]],
+    [2.7, pick],
+    [3.0, [item.x, LANE, FACE_ROOM]],
+    [3.6, [item.x, LANE, FACE_WALL]], // turns on the spot
+    [4.4, [slot.x, LANE, FACE_WALL]],
+    [4.8, atBin],
+    [6.0, atBin],
+    [6.3, [slot.x, LANE, FACE_WALL]],
+    [7.2, [dock.x, LANE, FACE_WALL]],
+    [7.6, [dock.x, 0.8, FACE_WALL]],
+    [8.1, [dock.x, dock.z, FACE_WALL]],
   ];
+  // Over the opening, in the robot's frame (it faces +x): gripper pointing down, the can's bottom clear of the panel.
+  const ahead = atBin[1] - slot.z;
+  const down = { axis: V(1, 0, 0), dir: V(0, -1, 0) };
+  const reach = (y: number) => solveReach(VX300S as Chain, ARM_MOUNT, VX.floorAbove, [1, 2, 4], { body: 6, tool: VX_TOOL, target: V(ahead, y, 0), ...down });
+  const binAbove = reach(slot.y + 0.3);
+  const binDrop = reach(slot.y + 0.14);
   const ARM: [number, number[]][] = [
     [1.4, VX.sleep], [1.9, VX.floorAbove], [2.2, VX.floor], [2.7, VX.carry],
-    [3.2, VX.deckAbove], [3.5, VX.deck], [3.7, VX.deckAbove], [4.2, VX.sleep],
+    [4.8, VX.carry], [5.2, binAbove], [5.5, binDrop], [5.7, binDrop], [5.9, binAbove], [6.3, VX.sleep],
   ];
   const trash = add(root, { solids: [new THREE.CylinderGeometry(0.033, 0.033, 0.12, 16)], wires: [] }, { crease: 40 });
   const GRIP = 0.022; // the gripper holds the can this far above its middle
-  const stowed = V(-0.12, 0.382 + 0.06, 0.2); // the can's middle on the deck, behind the arm (robot frame)
+  const RELEASE = 5.6;
+  const dropY = slot.y + 0.14 - GRIP;
+  // The can's opening: its rim and sensor light up when the can falls through.
+  const rim = new THREE.RingGeometry(slotR, slotR + 0.025, 32).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 0, 1), normal));
+  const lit = add(root, { solids: [rim.translate(slot.x + normal.x * 0.01, slot.y + normal.y * 0.01, slot.z)], wires: [] }, { fill: LIGHT, color: INK, onTop: true }); // light: drawn over the panel edge
+  const sensorLit = add(root, { solids: [new THREE.CylinderGeometry(0.018, 0.018, 0.054, 14).translate(sensor.x, sensor.y + 0.026, sensor.z)], wires: [] }, { fill: LIGHT, color: INK });
   // The DAO: a chain of blocks over the desk; the newest joins once the proof is verified.
   const S = 0.07;
   const chainY = 1.55;
@@ -560,27 +579,31 @@ function rodeoStory(panther: THREE.BufferGeometry[] | null, arm: THREE.BufferGeo
 
   const topW = new THREE.Vector3();
   const update = (t: number) => {
-    const time = loopT(t);
+    const time = ((t % RODEO_PERIOD) + RODEO_PERIOD) % RODEO_PERIOD;
     placeBase(robot, keyed(BASE, time));
     rig.set(keyed(ARM, time));
     topW.copy(onTop).applyMatrix4(robot.matrix);
-    // The can: on the floor, in the gripper, then on the deck; unloaded at the dock (a new one next loop).
-    trash.visible = time < 7.4;
+    // The can: on the floor, in the gripper, then let go over the opening and falls in (a new one next loop).
+    trash.visible = time < RELEASE + 0.3;
     if (time < 2.2) trash.position.set(item.x, 0.06, item.z);
-    else if (time < 3.5) trash.position.copy(VX_TOOL).applyMatrix4(rig.mats[6]).applyMatrix4(robot.matrix).y -= GRIP;
-    else trash.position.copy(stowed).applyMatrix4(robot.matrix);
-    proof.visible = time > 4.0 && time < 4.6;
-    fly(topW, blockAt, (time - 4.0) / 0.6, 0.25, proof.position);
-    block.visible = time >= 4.6;
-    token.visible = time > 4.6 && time < 6.5;
-    if (time < 5.2) fly(blockAt, topW, (time - 4.6) / 0.6, 0.25, token.position);
-    else if (time < 6.0) token.position.copy(topW);
-    else fly(topW, charger, (time - 6.0) / 0.5, 0.1, token.position);
-    const lit = time < 1.4 ? 4 : time < 3.8 ? 3 : time < 6.6 ? 2 : time < 7.1 ? 3 : 4;
-    cells.forEach((c, i) => (c.visible = i < lit));
+    else if (time < RELEASE) trash.position.copy(VX_TOOL).applyMatrix4(rig.mats[6]).applyMatrix4(robot.matrix).y -= GRIP;
+    else {
+      const f = clamp01((time - RELEASE) / 0.3); // hidden, it stays put (the zoom frames it); falls from the gripper (at binDrop) to inside the bin, under the panel
+      trash.position.set(slot.x, dropY - (dropY - 0.08) * f * f, slot.z);
+    }
+    lit.visible = sensorLit.visible = time > RELEASE + 0.15 && time < RELEASE + 1.1;
+    proof.visible = time > 6.3 && time < 6.9;
+    fly(topW, blockAt, (time - 6.3) / 0.6, 0.25, proof.position);
+    block.visible = time >= 6.9;
+    token.visible = time > 6.9 && time < 8.7;
+    if (time < 7.5) fly(blockAt, topW, (time - 6.9) / 0.6, 0.25, token.position);
+    else if (time < 8.2) token.position.copy(topW);
+    else fly(topW, charger, (time - 8.2) / 0.5, 0.1, token.position);
+    const charge = time < 1.4 ? 4 : time < 5.0 ? 3 : time < 8.8 ? 2 : time < 9.3 ? 3 : 4;
+    cells.forEach((c, i) => (c.visible = i < charge));
   };
-  root.userData.rodeo = { robot, rig, tool: VX_TOOL }; // for src/stories.test.ts
-  return { root, pieces, key: 2.2, update }; // the gripper at the can
+  root.userData.rodeo = { robot, rig, tool: VX_TOOL, period: RODEO_PERIOD }; // for src/stories.test.ts
+  return { root, pieces, key: 2.2, period: RODEO_PERIOD, update }; // the gripper at the can
 }
 
 // DJESTHESIA's fluid colours: the music's spectrum, low (red), mid (green), high (blue); soft, so the
