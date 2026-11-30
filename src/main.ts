@@ -151,7 +151,7 @@ function init3D(renderer: THREE.WebGLRenderer) {
       r.root.traverse(weighLines);
       // The focus frames everywhere the story goes over its loop, so it stays put while the story plays.
       const reach = new THREE.Box3();
-      for (let t = 0; t < STORY_PERIOD; t += 0.25) {
+      for (let t = 0; t < (story.period ?? STORY_PERIOD); t += 0.25) {
         story.update(t);
         reach.union(new THREE.Box3().setFromObject(r.root));
       }

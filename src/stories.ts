@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { drawSolids, type Style } from './room';
 import {
-  ALFRED, BOTZO, MODELS, PUPPET, RODEO, botzoLeg, dashed, dashedArc, puppetCylinder, tiago, type CadSlot, type ModelParts,
+  ALFRED, BOTZO, MODELS, ONCE, PUPPET, RODEO, botzoLeg, dashed, dashedArc, puppetCylinder, tiago, type CadSlot, type ModelParts,
 } from './models';
 import { CAD_CREASE, loadModelGeometries, type Robot } from './robots';
 import { modelUrl, type Project } from './ui';
@@ -11,8 +11,9 @@ import { modelUrl, type Project } from './ui';
 // logged), ALFRED (the webcam reads the page, the projector writes guidance on it), RODEO (the robot
 // cleans up, proves it on-chain, is paid and buys its charge), DJESTHESIA (the DJ's controls drive the
 // sound and the projected visuals), iTrash (the camera sorts each item into its bin and pays a token).
-// GAME, BOTZO and ONCE have little detail yet: neutral loops (a projected ball between the pucks, a
-// trot on the stand, a camera scan). With reduced motion, and in the icons, each holds its key frame.
+// ONCE (the arm cooks the tray in the microwave, a longer loop). GAME and BOTZO have little detail yet:
+// neutral loops (a projected ball between the pucks, a trot on the stand). With reduced motion, and in
+// the icons, each holds its key frame.
 
 export const STORY_PERIOD = 8; // seconds per loop
 const BLUE = 0x1769d1; // the site's highlight blue (--blue): PUPPET's VR replica
@@ -28,7 +29,8 @@ const PAPER = 0xffffff;
  */
 type Piece = { node: THREE.Object3D; parts: ModelParts; color?: number; fill?: number; crease?: number; thin?: boolean; weight?: number; onTop?: boolean };
 type Opts = Omit<Piece, 'node' | 'parts'>;
-export type Story = { root: THREE.Group; pieces: Piece[]; key: number; update(t: number): void };
+/** `period`: the loop's length in seconds when not STORY_PERIOD. */
+export type Story = { root: THREE.Group; pieces: Piece[]; key: number; period?: number; update(t: number): void };
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const PULSE = 0.032; // data pulses and tokens: big enough to read from the whole-room view
@@ -474,17 +476,230 @@ function botzoStory(): Story {
   return { root, pieces, key: 0.2, update };
 }
 
-/** ONCE (neutral: its card has no detail yet): the depth camera on its tripod scans the taped work area. */
+const LIGHT = 0xffe08a; // the microwave's light, through its door window
+
+/**
+ * ONCE: the arm opens the microwave, puts the tray in, closes the door and turns the timer dial; after
+ * 5 s of cooking (light on, dial winding back) it opens the door, takes the tray back to the table and
+ * shuts the door. The arm (Kinova-style: base yaw, shoulder and elbow, a spherical wrist) is solved each
+ * frame for its gripper's pose, so it follows the handle round the door's arc. Layout: ONCE in models.ts.
+ */
 function onceStory(): Story {
   const { root, pieces, add } = storyKit();
-  const top = 0.74; // as onceSetup() in src/models.ts: tripod at (-0.7, 0.25), tape -0.15..0.35 × -0.05..0.4
-  const camera = scanner(add, root, V(-0.7, top + 0.3, 0.25), [-0.15, -0.05, 0.35, 0.4], top + 0.002);
-  camera.show(true);
-  const update = (t: number) => {
-    const a = (loopT(t) / 4) * 2 * Math.PI;
-    camera.sweep(0.5 - 0.5 * Math.cos(a), Math.sin(a) >= 0 ? 1 : -1);
+  const { top, hinge } = ONCE;
+  const [L1, L2, L3] = [0.41, 0.37, 0.14]; // upper arm, forearm, wrist centre to grasp point
+  const S = ONCE.base.clone().setY(top + ONCE.shoulder);
+  const UP = V(0, 1, 0);
+  const cylY = (r: number, l: number, y0 = 0) => new THREE.CylinderGeometry(r, r, l, 18).translate(0, y0 + l / 2, 0);
+  const cylZ = (r: number, l: number) => new THREE.CylinderGeometry(r, r, l, 20).rotateX(Math.PI / 2);
+
+  // Door (hinge frame: closed it runs along -z, outer face at -x), its handle and window.
+  const door = add(root, {
+    solids: [bx(0.025, 0.26, 0.32, -0.0125, 0, -0.16), cylY(0.008, 0.13, 0.065).translate(-0.045, 0, -0.29),
+      ...[0.08, 0.18].map((y) => bx(0.022, 0.012, 0.012, -0.035, y, -0.29))],
+    wires: [-0.026, 0.05, -0.04, -0.026, 0.05, -0.24, -0.026, 0.05, -0.24, -0.026, 0.21, -0.24, -0.026, 0.21, -0.24, -0.026, 0.21, -0.04, -0.026, 0.21, -0.04, -0.026, 0.05, -0.04],
+  });
+  door.position.copy(hinge);
+  const light = add(door, { solids: [bx(0.002, 0.16, 0.2, -0.027, 0.05, -0.14)], wires: [] }, { fill: LIGHT, color: INK });
+  // Timer dial: a knob with a ridge to grip, which is also its pointer.
+  const dial = add(root, { solids: [cylY(0.022, 0.02).rotateZ(Math.PI / 2).translate(0.01, 0, 0), bx(0.025, 0.034, 0.008, -0.0325, -0.017)], wires: [] }, { crease: 40 });
+  dial.position.copy(ONCE.dial);
+  // Tray (origin: bottom centre) with a bowl and a fin at its -x edge for the gripper.
+  const tray = add(root, { solids: [bx(0.18, 0.012, 0.18), new THREE.CylinderGeometry(0.06, 0.05, 0.05, 20).translate(0, 0.037, 0), bx(0.06, 0.05, 0.008, -0.1, 0.012)], wires: [] }, { crease: 40 });
+  const GRASP = V(-0.115, 0.04, 0); // fin grasp point from the tray's origin
+
+  // Arm: shoulder housing, upper arm, elbow housing, forearm, wrist and gripper (two fingers).
+  const shoulder = add(root, { solids: [cylZ(0.055, 0.11)], wires: [] });
+  const upper = add(root, { solids: [cylY(0.045, L1)], wires: [] });
+  const elbow = add(root, { solids: [cylZ(0.048, 0.1)], wires: [] });
+  const fore = add(root, { solids: [cylY(0.038, L2)], wires: [] });
+  const hand = add(root, { solids: [new THREE.SphereGeometry(0.042, 16, 10), cylY(0.034, 0.07), bx(0.1, 0.02, 0.035, 0, 0.07)], wires: [] }, { crease: 40 });
+  const fingers = [-1, 1].map(() => add(hand, { solids: [bx(0.012, 0.065, 0.022, 0, 0.09)], wires: [] }));
+  shoulder.position.copy(S);
+  upper.position.copy(S);
+
+  // Gripper poses: g grasp point, d pointing, f the fingers' axis (perpendicular to d).
+  type Pose = { g: THREE.Vector3; d: THREE.Vector3; f: THREE.Vector3 };
+  const pose = (g: THREE.Vector3, d: THREE.Vector3, f: THREE.Vector3): Pose => ({ g, d: d.normalize(), f: f.normalize() });
+  const AIM = V(0.966, -0.259, 0); // tipped 15° down: the gripper clears the desk at the tray
+  const Z = V(0, 0, 1);
+  const handleAt = (a: number, out: Pose) => {
+    const c = Math.cos(a);
+    const sn = Math.sin(a);
+    const h = ONCE.handle;
+    out.g.set(hinge.x + h.x * c + h.z * sn, hinge.y + h.y, hinge.z - h.x * sn + h.z * c);
+    out.d.set(c, 0, -sn); // into the door
+    out.f.set(sn, 0, c); // fingers either side of the upright bar
+    return out;
   };
-  return { root, pieces, key: 1, update };
+  const newPose = (): Pose => pose(V(0, 0, 0), V(1, 0, 0), V(0, 0, 1));
+  const back = (p: Pose, by: number) => pose(p.g.clone().addScaledVector(p.d, -by), p.d.clone(), p.f.clone());
+  const OPEN = THREE.MathUtils.degToRad(95);
+  const H0 = handleAt(0, newPose());
+  const H1 = handleAt(OPEN, newPose());
+  const REST = pose(V(-0.55, top + 0.6, -0.15), V(0.5, -0.87, 0), Z.clone()); // raised clear of the oven
+  const OUTSIDE = pose(V(-0.4, top + 0.22, 0.26), V(0.7, -0.2, -0.7), V(0.7, 0, 0.7)); // round the open door's free edge
+  const ABOVE = pose(V(-0.25, top + 0.34, 0.02), AIM.clone(), Z.clone()); // between the door and the tray, not over the base
+  const atTray = (c: THREE.Vector3) => pose(c.clone().add(GRASP), AIM.clone(), Z.clone());
+  const HOME = atTray(ONCE.tray);
+  const LIFT = atTray(ONCE.tray.clone().setY(top + 0.045));
+  const DOORWAY = atTray(V(-0.13, top + 0.03, ONCE.oven.z)); // tray just outside the opening
+  const IN = atTray(ONCE.oven);
+  const CLEAR = pose(V(-0.235, IN.g.y + 0.01, IN.g.z), AIM.clone(), Z.clone()); // gripper out of the cavity
+  const DIAL = pose(ONCE.dial.clone().add(V(-0.035, 0, 0)), V(1, 0, 0), Z.clone()); // on the ridge
+  const TURN = THREE.MathUtils.degToRad(110);
+  const COOK = 5;
+  const [GAP_OPEN, GAP_BAR, GAP_FIN, GAP_RIDGE] = [0.04, 0.014, 0.01, 0.01]; // finger offsets from the axis
+
+  // State, replayed from the loop's start each frame by the plan below.
+  const st = { p: newPose(), gap: GAP_OPEN, door: 0, dial: 0, held: false, tray: V(0, 0, 0) };
+  const plan: { at: number; dur: number; run: (u: number) => void }[] = [];
+  let clock = 0;
+  let cur = REST;
+  let gap = GAP_OPEN;
+  let doorAt = 0;
+  const seg = (dur: number, run: (u: number) => void) => {
+    plan.push({ at: clock, dur: dur * 0.85, run }); // ponytail: one pace knob for every move
+    clock += dur * 0.85;
+  };
+  const blend = (a: Pose, b: Pose, f: number, out: Pose) => {
+    out.g.lerpVectors(a.g, b.g, f);
+    out.d.lerpVectors(a.d, b.d, f).normalize();
+    out.f.lerpVectors(a.f, b.f, f);
+    out.f.addScaledVector(out.d, -out.f.dot(out.d)).normalize();
+  };
+  const go = (to: Pose, dur: number) => {
+    const from = cur;
+    seg(dur, (u) => blend(from, to, smooth(u), st.p));
+    cur = to;
+  };
+  const grip = (to: number) => {
+    const [from, at] = [gap, cur];
+    seg(0.15, (u) => {
+      blend(at, at, 0, st.p);
+      st.gap = from + (to - from) * smooth(u);
+    });
+    gap = to;
+  };
+  const swing = (to: number, dur: number) => {
+    const from = doorAt;
+    seg(dur, (u) => handleAt((st.door = from + (to - from) * smooth(u)), st.p));
+    cur = handleAt(to, newPose());
+    doorAt = to;
+  };
+  const hold = (on: boolean) =>
+    seg(0, () => {
+      st.held = on;
+      if (!on) st.tray.copy(st.p.g).sub(GRASP);
+    });
+  const openDoor = () => {
+    go(back(H0, 0.08), 0.8);
+    go(H0, 0.25);
+    grip(GAP_BAR);
+    swing(OPEN, 1.2);
+    grip(GAP_OPEN);
+    go(back(H1, 0.08), 0.25);
+  };
+  const shutDoor = () => {
+    go(OUTSIDE, 0.5);
+    go(back(H1, 0.08), 0.45);
+    go(H1, 0.25);
+    grip(GAP_BAR);
+    swing(0, 1.0);
+    grip(GAP_OPEN);
+    go(back(H0, 0.08), 0.25);
+  };
+  // (1) open the door; (2) tray from the table into the oven; (3) shut the door, turn the timer.
+  openDoor();
+  go(OUTSIDE, 0.5);
+  go(ABOVE, 0.4);
+  go(back(HOME, 0.08), 0.5);
+  go(HOME, 0.25);
+  grip(GAP_FIN);
+  hold(true);
+  go(LIFT, 0.25);
+  go(DOORWAY, 0.6);
+  const key = clock + 0.4 * 0.85; // reduced motion: the tray going in
+  go(IN, 0.8);
+  grip(GAP_OPEN);
+  hold(false);
+  go(CLEAR, 0.4);
+  shutDoor();
+  go(back(DIAL, 0.05), 0.4);
+  go(DIAL, 0.2);
+  grip(GAP_RIDGE);
+  const turnFrom = cur;
+  seg(0.5, (u) => {
+    st.dial = TURN * smooth(u);
+    blend(turnFrom, turnFrom, 0, st.p);
+    st.p.f.set(0, -Math.sin(st.dial), Math.cos(st.dial)); // the fingers roll with the ridge
+  });
+  cur = pose(DIAL.g.clone(), DIAL.d.clone(), V(0, -Math.sin(TURN), Math.cos(TURN)));
+  grip(GAP_OPEN);
+  // (4) cook for 5 s, then the tray back out onto the table and the door shut.
+  const cooking = clock;
+  go(back(cur, 0.05), 0.2);
+  go(REST, 0.7);
+  seg((cooking + COOK - clock) / 0.85 - 1.05, () => {});
+  openDoor();
+  go(OUTSIDE, 0.5);
+  go(CLEAR, 0.5);
+  go(IN, 0.4);
+  grip(GAP_FIN);
+  hold(true);
+  go(DOORWAY, 0.7);
+  go(LIFT, 0.6);
+  go(HOME, 0.25);
+  grip(GAP_OPEN);
+  hold(false);
+  go(back(HOME, 0.08), 0.25);
+  go(ABOVE, 0.4);
+  shutDoor();
+  go(REST, 0.7);
+  const period = clock;
+
+  const u = V(0, 0, 0);
+  const E = V(0, 0, 0);
+  const W = V(0, 0, 0);
+  const dir = V(0, 0, 0);
+  const basis = new THREE.Matrix4();
+  const update = (t: number) => {
+    const time = ((t % period) + period) % period;
+    Object.assign(st, { gap: GAP_OPEN, door: 0, dial: 0, held: false });
+    blend(REST, REST, 0, st.p);
+    st.tray.copy(ONCE.tray);
+    for (const s of plan) {
+      if (time < s.at) break;
+      s.run(s.dur ? Math.min(1, (time - s.at) / s.dur) : 1);
+    }
+    const c = (time - cooking) / COOK;
+    const on = c >= 0 && c <= 1;
+    if (on) st.dial = TURN * (1 - c); // the dial winds back while it cooks
+    light.visible = on;
+    door.rotation.y = st.door;
+    dial.rotation.x = st.dial;
+    tray.position.copy(st.held ? u.copy(st.p.g).sub(GRASP) : st.tray);
+    // Arm: wrist centre behind the grasp point; base yaw, then shoulder and elbow (elbow up) in that plane.
+    W.copy(st.p.g).addScaledVector(st.p.d, -L3);
+    u.set(W.x - S.x, 0, W.z - S.z);
+    const r = u.length();
+    u.divideScalar(r);
+    const y = W.y - S.y;
+    const D = Math.min(Math.hypot(r, y), L1 + L2 - 1e-4);
+    const a = Math.atan2(y, r) + Math.acos(Math.min(1, (L1 * L1 + D * D - L2 * L2) / (2 * L1 * D)));
+    E.copy(S).addScaledVector(u, L1 * Math.cos(a)).addScaledVector(UP, L1 * Math.sin(a));
+    const yaw = Math.atan2(-u.z, u.x);
+    shoulder.rotation.y = elbow.rotation.y = yaw;
+    elbow.position.copy(E);
+    upper.quaternion.setFromUnitVectors(UP, dir.subVectors(E, S).normalize());
+    fore.position.copy(E);
+    fore.quaternion.setFromUnitVectors(UP, dir.subVectors(W, E).normalize());
+    hand.position.copy(W);
+    hand.quaternion.setFromRotationMatrix(basis.makeBasis(st.p.f, st.p.d, dir.crossVectors(st.p.f, st.p.d)));
+    fingers.forEach((f, i) => (f.position.x = (i ? 1 : -1) * st.gap));
+    root.userData.once = { S, E, W, g: st.p.g, d: st.p.d, door: st.door, tray: tray.position };
+  };
+  return { root, pieces, key, period, update };
 }
 
 /** The story for this project's setup (loading any CAD it drives), posed at its key frame. */

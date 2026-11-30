@@ -649,51 +649,52 @@ export function botzoLeg(sx: number, sz: number, hipY = 0.23): ModelParts {
 }
 
 /**
+ * ONCE's cell, in the setup's frame (sizes are estimates). The microwave faces the arm (-x), its door
+ * hinged on the desk-front side (+z) so it swings open towards the front, where the arm can push it shut
+ * again; the timer dial is on the panel at the back end. onceSetup() draws the static parts; the story
+ * (src/stories.ts) draws the arm, door, dial and tray, which it moves.
+ */
+export const ONCE = {
+  top: 0.74,
+  base: v(-0.6, 0.74, 0.1), // arm base plate centre, on the desk
+  shoulder: 0.26, // shoulder axis above the desk
+  hinge: v(0, 0.745, 0.16), // door hinge foot; the closed door runs from here along -z
+  handle: v(-0.045, 0.13, -0.29), // grasp point on the door handle, in the door's frame
+  dial: v(0, 0.91, -0.23), // timer dial centre, on the panel face
+  tray: v(-0.26, 0.74, -0.24), // tray home on the desk (its bottom centre)
+  oven: v(0.18, 0.76, -0.01), // tray spot inside, on the cavity floor
+};
+
+/**
  * ONCE: accessible robot-assisted microwave cell, from lab photos. A sit-stand desk with a Kinova-style
- * arm on a black base plate, a black microwave (door open), the grey accessible control box (big red
- * STOP, HOME/OPEN/START buttons, time knob), a food container in a black handled holder on a round
- * tray, a joystick and mini PC, blue tape marking the work area, and a black board at the left end
- * with a depth camera on a short tripod. Sizes are estimates. Front +z.
+ * arm on a black base plate, a black microwave, the grey accessible control box (big red STOP,
+ * HOME/OPEN/START buttons, time knob), a tray in a taped spot, a joystick and mini PC, and a black board
+ * at the left end with a depth camera on a short tripod. Sizes are estimates. Front +z.
  */
 function onceSetup(): ModelParts {
   const s: THREE.BufferGeometry[] = [];
   const w: number[] = [];
-  const top = 0.74;
+  const { top, base: b } = ONCE;
   const [DW, DD] = [1.6, 0.8];
   s.push(...desk(DW, DD, top));
-  // Blue tape: a rectangle round the container's spot and a line across the desk.
-  w.push(...rect(-0.15, -0.05, 0.35, 0.4, top + 0.001));
-  w.push(...wire([[-0.3, top + 0.001, -DD / 2], [-0.3, top + 0.001, DD / 2]]));
-  // Kinova-style arm on its base plate, reaching over the container.
-  const b = v(-0.5, top, -0.22);
-  s.push(box(0.26, 0.02, 0.26, b.x, top, b.z));
-  const joints = [
-    v(b.x, top + 0.02, b.z),
-    v(b.x, top + 0.32, b.z),
-    v(b.x + 0.12, top + 0.55, b.z + 0.02),
-    v(b.x + 0.45, top + 0.48, b.z + 0.05),
-    v(b.x + 0.56, top + 0.25, b.z + 0.2),
-    v(b.x + 0.6, top + 0.15, b.z + 0.32),
-  ];
-  const radii = [0.05, 0.045, 0.04, 0.035, 0.03];
-  joints.slice(1).forEach((j, i) => {
-    s.push(rod(joints[i], j, radii[i]));
-    s.push(axle(j, j.clone().sub(joints[i]), radii[i] + 0.006, 0.025, 24)); // grey ring at the joint
-  });
-  const wrist = joints[joints.length - 1];
-  for (const a of [0, 2.1, 4.2]) {
-    const tip = v(wrist.x + 0.035 * Math.cos(a), wrist.y - 0.08, wrist.z + 0.035 * Math.sin(a));
-    s.push(link(wrist, tip, 0.018, 0.012)); // three fingers
+  // Blue tape: a rectangle round the tray's spot and a line across the desk.
+  w.push(...rect(-0.4, -0.36, -0.12, -0.12, top + 0.001));
+  w.push(...wire([[0.4, top + 0.001, -DD / 2], [0.4, top + 0.001, DD / 2]]));
+  // The arm's base plate and column up to the shoulder (the arm itself is the story's).
+  s.push(box(0.26, 0.02, 0.26, b.x, top, b.z), cyl(0.05, ONCE.shoulder - 0.07, b.x, top + 0.02, b.z, 24));
+  // Microwave, hollow so the tray shows inside with the door open: floor, roof, back, side, and the
+  // control panel block at -z with the timer dial (drawn by the story) and two buttons.
+  const [mx, mh, md] = [0, 0.27, 0.36];
+  const [z0, z1, zp] = [-0.3, 0.16, -0.16]; // ends and the panel's inner wall
+  s.push(box(md, 0.02, z1 - z0, mx + md / 2, top, (z0 + z1) / 2), box(md, 0.02, z1 - z0, mx + md / 2, top + mh - 0.02, (z0 + z1) / 2));
+  s.push(box(0.02, mh - 0.04, z1 - zp, mx + md - 0.01, top + 0.02, (zp + z1) / 2), box(md, mh - 0.04, 0.02, mx + md / 2, top + 0.02, z1 - 0.01));
+  s.push(box(md, mh - 0.04, zp - z0, mx + md / 2, top + 0.02, (z0 + zp) / 2));
+  const d = ONCE.dial;
+  for (let i = 0; i <= 6; i++) {
+    const a = (i / 6) * Math.PI * 0.9 - 0.1; // timer scale round the dial
+    w.push(...wire([[mx - 0.001, d.y + 0.03 * Math.cos(a), d.z + 0.03 * Math.sin(a)], [mx - 0.001, d.y + 0.037 * Math.cos(a), d.z + 0.037 * Math.sin(a)]]));
   }
-  // Microwave at the back right, door open towards the arm.
-  const m = v(0.48, top, -0.16);
-  const [mw, mh, md] = [0.46, 0.27, 0.36];
-  s.push(box(mw, mh, md, m.x, top, m.z));
-  const fz = m.z + md / 2 + 0.001;
-  w.push(...wire([[m.x - mw / 2 + 0.03, top + 0.03, fz], [m.x + 0.08, top + 0.03, fz], [m.x + 0.08, top + mh - 0.03, fz], [m.x - mw / 2 + 0.03, top + mh - 0.03, fz], [m.x - mw / 2 + 0.03, top + 0.03, fz]])); // cavity
-  for (const y of [0.18, 0.08]) s.push(axle(v(m.x + 0.16, top + y, fz), v(0, 0, 1), 0.025, 0.02, 20)); // knobs
-  const hinge = v(m.x - mw / 2, top, fz);
-  s.push(box(0.32, mh - 0.01, 0.025, 0, 0, 0).translate(0.16, 0, 0).rotateY(Math.PI * 0.55).translate(hinge.x, hinge.y, hinge.z)); // door
+  for (const y of [0.07, 0.11]) w.push(...wire([[mx - 0.001, top + y, d.z - 0.03], [mx - 0.001, top + y, d.z + 0.03], [mx - 0.001, top + y + 0.025, d.z + 0.03], [mx - 0.001, top + y + 0.025, d.z - 0.03], [mx - 0.001, top + y, d.z - 0.03]]));
   // Control box at the front right: big red STOP on an orange ring, small buttons, time knob.
   const k = v(0.55, top, 0.25);
   s.push(box(0.22, 0.07, 0.16, k.x, top, k.z));
@@ -701,24 +702,16 @@ function onceSetup(): ModelParts {
   for (const dx of [-0.07, 0.07]) s.push(cyl(0.008, 0.006, k.x + dx, top + 0.07, k.z + 0.03, 12));
   s.push(cyl(0.014, 0.022, k.x + 0.05, top + 0.07, k.z - 0.045, 16)); // time knob
   w.push(...wire([[k.x + 0.11, top + 0.05, k.z - 0.02], [k.x + 0.2, top, k.z - 0.05], [k.x + 0.25, 0.3, k.z - 0.1], [k.x + 0.3, 0, k.z - 0.1]])); // USB cable
-  // Food container in its handled holder on a round black tray.
-  const f = v(0.1, top, 0.17);
-  s.push(cyl(0.14, 0.015, f.x, top, f.z, 32));
-  s.push(box(0.17, 0.07, 0.17, f.x, top + 0.015, f.z));
-  s.push(link(v(f.x - 0.1, top + 0.015, f.z), v(f.x - 0.1, top + 0.11, f.z), 0.05, 0.01));
-  s.push(link(v(f.x + 0.1, top + 0.015, f.z), v(f.x + 0.1, top + 0.11, f.z), 0.05, 0.01));
-  s.push(box(0.2, 0.01, 0.05, f.x, top + 0.11, f.z)); // strap over the lid
-  s.push(cyl(0.006, 0.04, f.x, top + 0.12, f.z, 10), cyl(0.025, 0.008, f.x, top + 0.16, f.z, 20)); // orange grip
-  // Joystick and mini PC at the back left.
-  s.push(box(0.07, 0.03, 0.09, -0.62, top, 0.02), cyl(0.008, 0.07, -0.62, top + 0.03, 0.02, 10), cyl(0.014, 0.02, -0.62, top + 0.1, 0.02, 12));
-  s.push(box(0.12, 0.05, 0.12, -0.25, top, -0.28));
+  // Joystick and mini PC at the left, clear of the arm's sweep.
+  s.push(box(0.07, 0.03, 0.09, -0.7, top, -0.15), cyl(0.008, 0.07, -0.7, top + 0.03, -0.15, 10), cyl(0.014, 0.02, -0.7, top + 0.1, -0.15, 12));
+  s.push(box(0.12, 0.05, 0.12, -0.68, top, -0.32));
   // Black board standing at the left end, with a depth camera on a short tripod on the desk.
   s.push(box(0.03, 1.15, 0.5, -DW / 2 - 0.04, 0, -0.05), box(0.25, 0.03, 0.3, -DW / 2 - 0.04, 0, -0.05));
-  const t = v(-0.7, top, 0.25);
+  const t = v(-0.7, top, 0.32);
   s.push(cyl(0.008, 0.28, t.x, top, t.z, 10), box(0.09, 0.025, 0.025, t.x, top + 0.28, t.z));
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * 2 * Math.PI;
-    w.push(...wire([[t.x, top + 0.06, t.z], [t.x + 0.07 * Math.cos(a), top, t.z + 0.07 * Math.sin(a)]]));
+    w.push(...wire([[t.x, top + 0.06, t.z], [t.x + 0.06 * Math.cos(a), top, t.z + 0.06 * Math.sin(a)]]));
   }
   return { solids: s, wires: w };
 }

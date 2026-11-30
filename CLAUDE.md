@@ -32,8 +32,9 @@ on a screen in the lab. Solo repo.
   processed scan for tracing.
 - **Idle mode** for the lab screen: after ~30 s without input, gentle sway and cycle the cards; any input
   stops it; no sway with reduced motion.
-- **Stories** (`src/stories.ts`): an 8 s loop on every setup, from its card/paper/video; GAME, BOTZO and
-  ONCE are neutral loops until they have content. Moving CAD is a `moving` CadSlot the story drives.
+- **Stories** (`src/stories.ts`): an 8 s loop on every setup, from its card/paper/video; GAME and BOTZO
+  are neutral loops until they have content. ONCE is a ~22 s loop (`Story.period`): the arm (IK each
+  frame) opens the microwave, cooks the tray 5 s and puts it back; a test checks it never clips. Moving CAD is a `moving` CadSlot the story drives.
   Reduced motion holds each story's key frame (the icons show it too). Scan lines draw over the truss.
 - **Focus:** selecting a project (or its pill in the index under the intro) eases the camera in on
   everywhere its story goes; closing eases out; idle mode stays on the whole room.
@@ -72,5 +73,6 @@ on a screen in the lab. Solo repo.
   Latest: 4fa4f7a.
 - 2026-11-30: stories + select-to-zoom + project index (mechanisms from milan-website). Dev-only
   `window.__storyAt(t)` freezes the stories for checks (paprika3d's paused clock).
+- 2026-11-30: ONCE story: microwave cook loop (hollow microwave facing the arm, door, dial, tray).
 - Open: several dimensions are estimates (ALFRED plate and projector tilt, DJ gear, OptiTrack truss height and camera count,
   GAME table, RODEO's top frame); hosting undecided; build warns over 500 kB (three.js).
