@@ -21,6 +21,7 @@ const BLUE = 0x1769d1; // the site's highlight blue (--blue): PUPPET's VR replic
 export const BLUE_STORIES = new Set(['puppet-setup']);
 const INK = 0x2a2c30;
 const PAPER = 0xffffff;
+const LIGHT = 0xffe08a; // lit things: the microwave's light, the projected page
 
 /**
  * Geometry drawn in `node`'s frame. `color` fixes its line colour (not highlighted with the machine);
@@ -258,27 +259,45 @@ function puppetStory(body: ModelParts): Story {
  */
 function alfredStory(): Story {
   const { root, pieces, add } = storyKit();
-  const { page, lens, webcam } = ALFRED;
-  const [hw, hd] = [0.105, 0.148];
+  const { page, lens, webcam, half } = ALFRED;
+  const [hw, hd] = half;
   const rect = [page.x - hw, page.z - hd, page.x + hw, page.z + hd];
   const y = page.y;
+  // The page under the projector's light: a clean patch drawn over the truss (which crosses this desk at
+  // the room view), with its outline, so the sheet and everything on it reads from the whole room.
+  const lit = new THREE.Mesh(
+    new THREE.PlaneGeometry(2 * hw, 2 * hd).rotateX(-Math.PI / 2).translate(page.x, y, page.z),
+    new THREE.MeshBasicMaterial({ color: PAPER, transparent: true, opacity: 0.9, depthWrite: false, depthTest: false }),
+  );
+  lit.renderOrder = 9; // over the truss, under the scan band (10) and the marks (11)
+  root.add(lit);
+  const [x0, z0, x1, z1] = rect;
+  add(root, lines([x0, y, z0, x1, y, z0, x1, y, z0, x1, y, z1, x1, y, z1, x0, y, z1, x0, y, z1, x0, y, z0]), { ...SIGN, onTop: true });
   // The student's handwriting: three zigzag rows at the top of the page.
   const zig = (z: number, len: number) => Array.from({ length: 9 }, (_, i) => V(rect[0] + 0.025 + (len * i) / 8, y, z + (i % 2 ? 0.006 : -0.006)));
-  add(root, lines([[-0.11, 0.15], [-0.08, 0.11], [-0.05, 0.14]].flatMap(([dz, len]) => {
+  add(root, lines([[-0.11, 0.3], [-0.08, 0.22], [-0.05, 0.27]].flatMap(([dz, len]) => {
     const p = zig(page.z + dz, len);
     return p.slice(1).flatMap((q, i) => [...p[i].toArray(), ...q.toArray()]);
-  })), SIGN);
+  })), { ...SIGN, onTop: true });
   const camera = scanner(add, root, webcam, rect, y);
   const corners = [V(rect[0], y, rect[1]), V(rect[2], y, rect[1]), V(rect[2], y, rect[3]), V(rect[0], y, rect[3])];
-  const beam = add(root, lines(corners.flatMap((c) => dashed(lens, c, 0.03, 0.025))), { ...SIGN, weight: 1.4 });
-  const guidance = [[-0.01, 0.16], [0.03, 0.12], [0.07, 0.17], [0.11, 0.09]].map(([dz, len]) =>
-    add(root, lines(dashed(V(rect[0] + 0.02, y, page.z + dz), V(rect[0] + 0.02 + len, y, page.z + dz), 0.015, 0.01)), { ...SIGN, weight: 1.6 }),
+  const beam = add(root, lines(corners.flatMap((c) => dashed(lens, c, 0.03, 0.025))), { ...SIGN, weight: 1.4, onTop: true });
+  // A faint cone of light from the lens to the page (four sides), also over the truss.
+  const cone = new THREE.Mesh(
+    new THREE.BufferGeometry().setFromPoints(corners.flatMap((c, i) => [lens, c, corners[(i + 1) % 4]])),
+    new THREE.MeshBasicMaterial({ color: LIGHT, transparent: true, opacity: 0.35, depthWrite: false, depthTest: false, side: THREE.DoubleSide }),
+  );
+  cone.renderOrder = 9;
+  root.add(cone);
+  const guidance = [[-0.01, 0.33], [0.03, 0.25], [0.07, 0.35], [0.11, 0.18]].map(([dz, len]) =>
+    add(root, lines(dashed(V(rect[0] + 0.02, y, page.z + dz), V(rect[0] + 0.02 + len, y, page.z + dz), 0.015, 0.01)), { ...SIGN, weight: 1.6, onTop: true }), // projected light: reads through the truss at room view
   );
   const update = (t: number) => {
     const time = loopT(t);
     camera.show(time > 0.3 && time < 2.2);
     camera.sweep((time - 0.3) / 1.9);
-    beam.visible = time > 2.6 && time < 7.5;
+    beam.visible = cone.visible = time > 2.6 && time < 7.5;
+    lit.material.color.set(beam.visible ? LIGHT : PAPER);
     guidance.forEach((r, i) => (r.visible = beam.visible && time > 3.0 + 0.8 * i));
   };
   return { root, pieces, key: 5.8, update };
@@ -476,7 +495,6 @@ function botzoStory(): Story {
   return { root, pieces, key: 0.2, update };
 }
 
-const LIGHT = 0xffe08a; // the microwave's light, through its door window
 
 /**
  * ONCE: the arm opens the microwave, puts the tray in, closes the door and turns the timer dial; after

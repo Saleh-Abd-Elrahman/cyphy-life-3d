@@ -283,8 +283,8 @@ function rodeo(): ModelParts {
   return { solids: s, wires: w };
 }
 
-/** Story anchors in ALFRED's desk frame, set by alfredDesk(): the projected page, projector lens, webcam. */
-export const ALFRED = { page: v(0, 0, 0), lens: v(0, 0, 0), webcam: v(0, 0, 0) };
+/** Story anchors in ALFRED's desk frame, set by alfredDesk(): the projected page (centre, half-size in x/z), projector lens, webcam. */
+export const ALFRED = { page: v(0, 0, 0), half: [0.21, 0.1485] as const, lens: v(0, 0, 0), webcam: v(0, 0, 0) };
 
 /** ALFRED: desk with monitor and keyboard, the desktop arm holding a projector, the page it projects on. */
 function alfredDesk(): ModelParts {
@@ -305,23 +305,26 @@ function alfredDesk(): ModelParts {
   // black cylindrical housing. Arm-frame numbers (x forward, y up, metres) come from the URDF pose
   // shoulder 0.4, elbow -2.1, wrist_angle 2.14 (see CREDITS.md).
   const plateT = 0.012;
-  // The arm reaches diagonally from the back corner towards the front-left, so the isometric view sees
-  // its side profile instead of looking down its length (which stacks every link into one knot).
-  const armAt: [number, number, number] = [-0.35, top + plateT, -0.3];
-  const armTurn = -135;
-  const fwd = v(-Math.SQRT1_2, 0, Math.SQRT1_2); // where the arm's +x points on the desk
+  // The arm reaches from the back edge towards the desk front, at 45° to the isometric view so it shows
+  // its side profile (facing the camera stacks every link into one knot), and projects an A3 page on the
+  // open front-left of the desk, clear of the arm's base and of the truss chords from the default view.
+  const armAt: [number, number, number] = [-0.5, top + plateT, -0.3];
+  const armTurn = -90;
+  const yaw = THREE.MathUtils.degToRad(armTurn);
+  const fwd = v(Math.cos(yaw), 0, -Math.sin(yaw)); // where the arm's +x points on the desk
+  const side = v(Math.sin(yaw), 0, Math.cos(yaw)); // and its +z
   const at = (forward: number, up: number) => v(armAt[0] + fwd.x * forward, armAt[1] + up, armAt[2] + fwd.z * forward); // arm frame -> desk
-  const lensDir = new THREE.Vector2(Math.cos(-1.25), Math.sin(-1.25)); // projector aimed ~72° down
+  const lensDir = new THREE.Vector2(Math.cos(-1.12), Math.sin(-1.12)); // projector aimed ~64° down (0.7 m throw: an A3-wide image)
   const projCentre = new THREE.Vector2(0.235, 0.578);
   const throwT = (projCentre.y + 0.05) / -lensDir.y; // to the desk top from the lens
   const pageAt = projCentre.x + lensDir.x * throwT; // metres in front of the arm base
   const pageC = at(pageAt, 0);
   ALFRED.page.set(pageC.x, top + 0.003, pageC.z);
   // Arm-frame points (x forward, y up, z to the side) in the desk's frame: its z axis points back-left.
-  const armPoint = (x: number, y: number, z: number) => at(x, y).add(v(-Math.SQRT1_2 * z, 0, -Math.SQRT1_2 * z));
+  const armPoint = (x: number, y: number, z: number) => at(x, y).addScaledVector(side, z);
   ALFRED.lens.copy(armPoint(projCentre.x + lensDir.x * 0.056, projCentre.y + lensDir.y * 0.056, 0.03));
   ALFRED.webcam.copy(armPoint(0.12, 0.6, 0.085));
-  w.push(...rect(pageC.x - 0.105, pageC.z - 0.148, pageC.x + 0.105, pageC.z + 0.148, top + 0.003)); // projected A4 page
+  // The A3 page (landscape) itself is drawn by the story, lit by the projector.
 
   // Octagonal base plate (overhanging the back edge), its WX-250 label, the housing, two clamps.
   s.push(new THREE.CylinderGeometry(0.15, 0.15, plateT, 8).rotateY(Math.PI / 8).scale(1.1, 1, 0.9).translate(armAt[0], top + plateT / 2, armAt[2] - 0.03));
@@ -359,7 +362,6 @@ function alfredDesk(): ModelParts {
     const el = at(0.143, 0.322);
     const wr = at(0.111, 0.569);
     const tool = at(0.254, 0.502);
-    const side = v(Math.SQRT1_2, 0, Math.SQRT1_2);
     arm.solids.push(axle(sh, side, 0.035, 0.07, 24), link(sh, el, 0.04, 0.03), axle(el, side, 0.03, 0.06, 24));
     arm.solids.push(link(el, wr, 0.035, 0.03), axle(wr, side, 0.026, 0.05, 20), link(wr, tool, 0.04, 0.05));
     const p = at(projCentre.x, projCentre.y);

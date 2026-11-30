@@ -74,5 +74,7 @@ on a screen in the lab. Solo repo.
 - 2026-11-30: stories + select-to-zoom + project index (mechanisms from milan-website). Dev-only
   `window.__storyAt(t)` freezes the stories for checks (paprika3d's paused clock).
 - 2026-11-30: ONCE story: microwave cook loop (hollow microwave facing the arm, door, dial, tray).
+- 2026-11-30: ALFRED reads at room view: arm turned to face the desk front, A3 page projected in front of
+  it; the lit page and a light cone draw over the truss (which crosses that desk). Icons built model-first.
 - Open: several dimensions are estimates (ALFRED plate and projector tilt, DJ gear, OptiTrack truss height and camera count,
   GAME table, RODEO's top frame); hosting undecided; build warns over 500 kB (three.js).

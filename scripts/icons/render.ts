@@ -156,8 +156,9 @@ const r1 = (n: number) => Math.round(n * 10) / 10;
 
 async function drawIcon(renderer: THREE.WebGLRenderer, project: Project) {
   const robot = project.robot!;
+  const parts = await finalParts(robot, CAD_FILES); // first: building the model sets the story anchors (e.g. ALFRED's page)
   const story = await buildStory(robot, CAD_FILES);
-  const pieces: ModelParts[] = [...(await finalParts(robot, CAD_FILES)), ...(story ? storyKeyFrame(story) : [])];
+  const pieces: ModelParts[] = [...parts, ...(story ? storyKeyFrame(story) : [])];
   const turn = new THREE.Matrix4().makeRotationY(THREE.MathUtils.degToRad(robot.rotation ?? 0));
   const solidsOf = (p: ModelParts) => p.solids.map((g) => plain(g).applyMatrix4(turn));
   const all = mergeGeometries(pieces.flatMap(solidsOf));
