@@ -2,8 +2,9 @@
 
 Official models of the lab's hardware (sources and licenses in `../../CREDITS.md`; build scripts in
 `../../scripts/cad/`). A whole-robot model is named in that project's `robot.model` in
-`src/projects.json`; parts mounted in a code-built setup (like `alfred-arm.glb`) are named in
-`src/models.ts`.
+`src/projects.json`; parts mounted in a code-built setup are named in `src/models.ts`. Robots the
+stories pose joint by joint are split per rigid body into a folder (`tiago/`, `rodeo/`, `alfred/`) with
+their joint chain as JSON (`scripts/cad/links.py`, `src/chain.ts`).
 
 ```json
 "robot": { "position": [-5.0, 0, -2.95], "shape": "tiago", "model": "tiago.glb" }

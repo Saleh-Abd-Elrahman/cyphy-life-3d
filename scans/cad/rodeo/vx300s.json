@@ -1,0 +1,186 @@
+[
+ {
+  "file": "vx300s-0.glb",
+  "link": "vx300s/base_link"
+ },
+ {
+  "file": "vx300s-1.glb",
+  "link": "vx300s/shoulder_link",
+  "joint": "waist",
+  "parent": 0,
+  "origin": [
+   1.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   1.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   1.0,
+   0.079,
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ],
+  "axis": [
+   0.0,
+   0.0,
+   1.0
+  ],
+  "type": "revolute"
+ },
+ {
+  "file": "vx300s-2.glb",
+  "link": "vx300s/upper_arm_link",
+  "joint": "shoulder",
+  "parent": 1,
+  "origin": [
+   1.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   1.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   1.0,
+   0.04805,
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ],
+  "axis": [
+   0.0,
+   1.0,
+   0.0
+  ],
+  "type": "revolute"
+ },
+ {
+  "file": "vx300s-3.glb",
+  "link": "vx300s/upper_forearm_link",
+  "joint": "elbow",
+  "parent": 2,
+  "origin": [
+   1.0,
+   0.0,
+   0.0,
+   0.05955,
+   0.0,
+   1.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   1.0,
+   0.3,
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ],
+  "axis": [
+   0.0,
+   1.0,
+   0.0
+  ],
+  "type": "revolute"
+ },
+ {
+  "file": "vx300s-4.glb",
+  "link": "vx300s/lower_forearm_link",
+  "joint": "forearm_roll",
+  "parent": 3,
+  "origin": [
+   1.0,
+   0.0,
+   0.0,
+   0.2,
+   0.0,
+   1.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   1.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ],
+  "axis": [
+   1.0,
+   0.0,
+   0.0
+  ],
+  "type": "revolute"
+ },
+ {
+  "file": "vx300s-5.glb",
+  "link": "vx300s/wrist_link",
+  "joint": "wrist_angle",
+  "parent": 4,
+  "origin": [
+   1.0,
+   0.0,
+   0.0,
+   0.1,
+   0.0,
+   1.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   1.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ],
+  "axis": [
+   0.0,
+   1.0,
+   0.0
+  ],
+  "type": "revolute"
+ },
+ {
+  "file": "vx300s-6.glb",
+  "link": "vx300s/gripper_link",
+  "joint": "wrist_rotate",
+  "parent": 5,
+  "origin": [
+   1.0,
+   0.0,
+   0.0,
+   0.069744,
+   0.0,
+   1.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   1.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ],
+  "axis": [
+   1.0,
+   0.0,
+   0.0
+  ],
+  "type": "revolute"
+ }
+]

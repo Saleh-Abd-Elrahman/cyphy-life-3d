@@ -1,9 +1,14 @@
 import * as THREE from 'three';
 import { drawSolids, type Style } from './room';
 import {
-  ALFRED, BOTZO, MODELS, ONCE, PUPPET, RODEO, botzoLeg, dashed, dashedArc, puppetCylinder, tiago, type CadSlot, type ModelParts,
+  ALFRED, BOTZO, DJ, ONCE, PUPPET, RODEO, botzoLeg, dashed, dashedArc, puppetCylinder, rodeo, tiago, type ModelParts,
 } from './models';
-import { CAD_CREASE, loadModelGeometries, type Robot } from './robots';
+import { chainPose, Z_UP_TO_Y_UP, type Chain } from './chain';
+import { loadModelGeometries, type Robot } from './robots';
+import VX300S from '../scans/cad/rodeo/vx300s.json';
+import TIAGO_CHAIN from '../scans/cad/tiago/tiago.json';
+import WX250S from '../scans/cad/alfred/wx250s.json';
+import { solveReach } from './ik';
 import { modelUrl, type Project } from './ui';
 
 // An 8 s looping story on every setup, showing what the project does (from its card, paper and video):
@@ -119,27 +124,53 @@ function scanner(add: Add, parent: THREE.Object3D, eye: THREE.Vector3, [x0, z0, 
   };
 }
 
-/**
- * A setup's `moving` CAD slot as one body in the slot's frame (its own rotation applied, not its
- * position), so the story can drive it about; the code stand-in if the file is missing.
- */
-async function slotBody(slot: CadSlot, files: Record<string, string>): Promise<ModelParts> {
-  const url = modelUrl(slot.file, files);
-  if (url) {
-    try {
-      const g = await loadModelGeometries(url, slot.file, 1, false);
-      const solids = [...g, ...(slot.withCad?.solids.map((e) => e.clone()) ?? [])];
-      for (const s of solids) s.rotateY(THREE.MathUtils.degToRad(slot.rotation ?? 0));
-      return { solids, wires: [], crease: slot.crease ?? CAD_CREASE };
-    } catch (err) {
-      console.warn(`Could not load ${slot.file}; drawing the stand-in.`, err);
-    }
-  } else console.warn(`scans/cad/${slot.file} not found; drawing the stand-in.`);
-  const [x, y, z] = slot.position;
-  const wires = slot.fallback.wires.map((n, i) => n - [x, y, z][i % 3]);
-  return { solids: slot.fallback.solids.map((s) => s.clone().translate(-x, -y, -z)), wires };
+/** A rigid-body chain (src/chain.ts) under `parent`, one node per body; set(q) poses it. */
+function chainRig(bodies: THREE.BufferGeometry[][], chain: Chain, parent: THREE.Object3D, root: THREE.Matrix4, opts: Opts = {}) {
+  const nodes = chain.map(() => {
+    const n = new THREE.Object3D();
+    n.matrixAutoUpdate = false;
+    parent.add(n);
+    return n;
+  });
+  const pieces: Piece[] = bodies.flatMap((g, i) => (g.length ? [{ node: nodes[i], parts: { solids: g, wires: [] }, ...opts }] : []));
+  const mats = chain.map(() => new THREE.Matrix4());
+  return {
+    pieces,
+    nodes,
+    mats,
+    set(q: number[]) {
+      chainPose(chain, q, root, mats).forEach((m, i) => {
+        nodes[i].matrix.copy(m);
+        nodes[i].matrixWorldNeedsUpdate = true;
+      });
+    },
+  };
 }
-const movingSlot = (shape: NonNullable<NonNullable<Project['robot']>['shape']>) => MODELS[shape]().cad!.find((s) => s.moving)!;
+
+/** The chain's body meshes (scans/cad/<robot>/), or null if any file is missing or fails to load. */
+async function loadChain(chain: Chain, files: Record<string, string>): Promise<THREE.BufferGeometry[][] | null> {
+  const urls = chain.map((b) => (b.file ? modelUrl(b.file, files) : null));
+  if (chain.some((b, i) => b.file && !urls[i])) {
+    console.warn(`A ${chain[0].link} link file is missing; drawing the stand-in.`);
+    return null;
+  }
+  try {
+    return await Promise.all(urls.map((u, i) => (u ? loadModelGeometries(u, chain[i].file!, 1, false) : [])));
+  } catch (err) {
+    console.warn('Could not load a robot link file; drawing the stand-in.', err);
+    return null;
+  }
+}
+
+/** The Panther base (scans/cad/rodeo/panther-0.glb), or null to draw the stand-in. */
+async function loadPanther(files: Record<string, string>): Promise<THREE.BufferGeometry[] | null> {
+  const url = modelUrl('panther-0.glb', files);
+  if (!url) return null;
+  return loadModelGeometries(url, 'panther-0.glb', 1, false).catch((err) => {
+    console.warn('Could not load panther-0.glb; drawing the stand-in.', err);
+    return null;
+  });
+}
 
 /** A body on the floor at (x, z), turned yaw from its slot's heading, from a keyed [x, z, yaw]. */
 const placeBase = (n: THREE.Object3D, [x, z, yaw]: number[]) => {
@@ -148,51 +179,82 @@ const placeBase = (n: THREE.Object3D, [x, z, yaw]: number[]) => {
   n.updateMatrix();
 };
 
-/**
- * PUPPET (arXiv 2611.26350): a remote user in VR moves the physical TIAGo through its synchronized
- * replica (blue, floating above the setup). The paper's task: from its home pose 1.7 m away, TIAGo drives
- * to the table, takes the plastic cylinder, turns to the shelf and places it on the middle board, then
- * goes home. The replica moves a moment ahead (commands, light pulses, flow down from VR to the robot);
- * the trial log fills step by step and a tick marks the trial recorded.
- */
-function puppetStory(body: ModelParts): Story {
-  const { root, pieces, add } = storyKit();
-  const { top, tableZ, home, shelf, boards } = PUPPET;
-  const REACH = 0.42; // the held cylinder, ahead of the base centre
-  const atTable = tableZ + 0.3 + 0.28; // base centre when its front meets the table
-  const atShelf = shelf.x - 0.2 - 0.3; // base centre facing the shelf (yaw -90°: facing +x)
-  const BASE: [number, number[]][] = [
-    [0, [home.x, home.z, 0]],
-    [1.4, [0, atTable, 0]],
-    [2.0, [0, atTable, 0]],
-    [2.6, [0, home.z - 0.5, 0]],
-    [3.2, [0.1, shelf.z, -Math.PI / 2]],
-    [3.9, [atShelf, shelf.z, -Math.PI / 2]],
-    [4.7, [atShelf, shelf.z, -Math.PI / 2]],
-    [5.3, [0.3, shelf.z, -Math.PI / 2]],
-    [6.3, [home.x, home.z, 0]],
-  ];
-  const robot = new THREE.Object3D();
-  robot.matrixAutoUpdate = false;
-  root.add(robot);
-  add(robot, body, { crease: body.crease });
-  const cyl = add(root, puppetCylinder(), { crease: 40 });
-  const HELD = 0.9; // the cylinder's base while carried
-  const hold = V(0.2, 0, -REACH); // ahead, on the arm's side (TIAGo's right)
-  const handAt = (time: number) => {
-    placeBase(robot, keyed(BASE, time));
-    return hold.clone().applyMatrix4(robot.matrix);
-  };
-  const onTable = handAt(1.6).setY(top);
-  const onShelf = handAt(4.5).setY(boards[2] + 0.02);
+const FACE_X = 0; // placeBase yaws: facing +x
+const FACE_WALL = Math.PI / 2; // facing -z
+const FACE_ROOM = -Math.PI / 2; // facing +z
 
-  // The VR replica: table, shelf, TIAGo and the cylinder at 0.28 scale, above the setup, in blue.
+// TIAGo's arm (torso lift, then arm_1..7). Poses solved offline (least squares on the official URDF, as in
+// milan-website): PAL's tucked "home", above and at the cylinder; carrying and placing on the shelf reuse
+// the grasp, lifted or lowered by the torso, so only the base and the torso move.
+const TIAGO = {
+  home: [0.15, 0.2, -1.34, -0.2, 1.94, -1.57, 1.37, 0],
+  above: [0.2, 0.551, -1.571, -0.959, 2.356, 0.272, 1.267, 0.605],
+  grasp: [0.2, 0.987, -1.264, -1.667, 2.287, 0.681, 1.257, 0.736], // gripper 0.6 m ahead, 0.15 m left, 0.8 m up
+};
+const torsoAt = (q: number[], lift: number) => [lift, ...q.slice(1)];
+const TIAGO_TOOL = V(0, 0, 0.193); // between the fingertips, in arm_7's frame
+
+/**
+ * PUPPET (arXiv 2611.26350): a remote user in VR controls the physical TIAGo through its synchronized
+ * virtual replica (blue, floating above), and every trial is recorded and validated. The paper's task:
+ * from its home pose 1.7 m away, TIAGo drives to the table, the arm unfolds and grasps the plastic
+ * cylinder, the torso lifts it, the base turns to the shelf, the torso lowers it onto the middle board,
+ * the arm tucks and it drives home. The replica moves a moment ahead (the user acts in VR, the robot
+ * follows; command pulses flow down); the trial log fills per step, then a tick. Joint by joint from the
+ * official URDF (src/chain.ts), mechanism and motion from milan-website.
+ */
+function puppetStory(bodies: THREE.BufferGeometry[][] | null): Story {
+  const { root, pieces, add } = storyKit();
+  const { top, tableZ, cylinder, home, shelf, boards } = PUPPET;
+  const chain = TIAGO_CHAIN as Chain;
+  // Without the link files, the code stand-in rides on the base (arm tucked).
+  const robotBodies = bodies ?? [tiago().solids.map((g) => g.clone().rotateY(Math.PI / 2).applyMatrix4(Z_UP_TO_Y_UP.clone().invert())), ...chain.slice(1).map(() => [])];
+  // At the table the cylinder is 0.6 m ahead and 0.15 m to TIAGo's left; at the shelf (+x) likewise.
+  const atTable = [cylinder.x + 0.15, cylinder.z + 0.6, FACE_WALL];
+  const atShelf = (back: number) => [shelf.x - 0.6 - back, shelf.z + 0.15, FACE_X];
+  const BASE: [number, number[]][] = [
+    [0, [home.x, home.z, FACE_WALL]],
+    [1.6, atTable],
+    [3.1, atTable],
+    [3.9, [0.05, 0.3, 0.25 * Math.PI]],
+    [4.6, [0.15, shelf.z + 0.15, FACE_X]],
+    [5.0, atShelf(0)], // the cylinder over the middle board
+    [5.5, atShelf(0)],
+    [5.9, atShelf(0.25)],
+    [6.7, atShelf(0.25)],
+    [7.3, [0.05, 0.6, 0.25 * Math.PI]],
+    [7.8, [home.x, home.z, FACE_WALL]],
+  ];
+  const lift = torsoAt(TIAGO.grasp, 0.35);
+  const place = torsoAt(TIAGO.grasp, 0.2 + (boards[2] + 0.02 - top)); // the cylinder's base on the board
+  const ARM: [number, number[]][] = [
+    [1.6, TIAGO.home], [2.1, TIAGO.above], [2.5, TIAGO.grasp], [2.7, TIAGO.grasp], [3.1, lift],
+    [5.0, lift], [5.4, place], [5.9, place], [6.7, TIAGO.home],
+  ];
+
+  // The real lab: TIAGo (with its OptiTrack cluster on the base) and the cylinder.
+  const base = new THREE.Object3D();
+  base.matrixAutoUpdate = false;
+  root.add(base);
+  const rig = chainRig(robotBodies, chain, base, Z_UP_TO_Y_UP, { crease: 45 });
+  pieces.push(...rig.pieces);
+  const cluster: ModelParts = { solids: [], wires: [] };
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * 2 * Math.PI + 0.3;
+    const tip = V(-0.16 + 0.05 * Math.cos(a), 0.33 + (i % 2) * 0.02, 0.05 * Math.sin(a));
+    cluster.wires.push(-0.16, 0.3, 0, ...tip.toArray());
+    cluster.solids.push(new THREE.SphereGeometry(0.008, 8, 6).translate(tip.x, tip.y, tip.z));
+  }
+  add(base, cluster);
+  const cyl = add(root, puppetCylinder(), { crease: 40 });
+
+  // The VR replica, scaled down above the setup (under the truss): table, shelf, TIAGo, cylinder, in blue.
   const k = 0.32;
   const replica = new THREE.Object3D();
   replica.position.set(0.1, 2.0, -0.6);
   replica.scale.setScalar(k);
   root.add(replica);
-  const blue: Opts = { color: BLUE, thin: true, crease: 60 };
+  const blue: Opts = { color: BLUE, thin: true, crease: 85 };
   add(replica, {
     solids: [
       bx(1.2, 0.03, 0.6, 0, top - 0.03, tableZ),
@@ -201,11 +263,11 @@ function puppetStory(body: ModelParts): Story {
     ],
     wires: [-0.7, 0, -1.3, 1.6, 0, -1.3, 1.6, 0, -1.3, 1.6, 0, 1.3, 1.6, 0, 1.3, -0.7, 0, 1.3, -0.7, 0, 1.3, -0.7, 0, -1.3], // the virtual floor
   }, blue);
-  const twin = new THREE.Object3D();
-  twin.matrixAutoUpdate = false;
-  replica.add(twin);
-  const t = tiago();
-  add(twin, { solids: t.solids.map((g) => g.clone().rotateY(Math.PI)), wires: [] }, blue); // front -z, as the slot's model
+  const twinBase = new THREE.Object3D();
+  twinBase.matrixAutoUpdate = false;
+  replica.add(twinBase);
+  const twin = chainRig(robotBodies, chain, twinBase, Z_UP_TO_Y_UP, blue);
+  pieces.push(...twin.pieces);
   const twinCyl = add(replica, { solids: [new THREE.CylinderGeometry(0.035, 0.035, 0.12, 16).translate(0, 0.06, 0)], wires: [] }, blue);
   const toWorld = (p: THREE.Vector3) => p.clone().multiplyScalar(k).add(replica.position);
   // Commands from VR down to the robot.
@@ -221,116 +283,266 @@ function puppetStory(body: ModelParts): Story {
   const t1 = t0.clone().addScaledVector(u, 0.04).add(V(0, -0.04, 0));
   const tick = add(root, lines([...t0.toArray(), ...t1.toArray(), ...t1.toArray(), ...t1.clone().addScaledVector(u, 0.07).add(V(0, 0.1, 0)).toArray()]), { ...SIGN, weight: 1.8 });
 
-  /** Where the cylinder is at `time`, with the base `n` posed there. */
-  const tmp = new THREE.Vector3();
-  const cylAt = (n: THREE.Object3D, time: number, out: THREE.Vector3) => {
+  /** Poses the base and arm at `time`; the cylinder's base (on the table, held, or on the shelf) into `out`. */
+  const onTable = cylinder.clone().setY(top);
+  const tip = new THREE.Vector3();
+  const pose = (n: THREE.Object3D, r: ReturnType<typeof chainRig>, time: number, out: THREE.Vector3) => {
     placeBase(n, keyed(BASE, time));
-    if (time < 1.6 || time > 7.6) return out.copy(onTable);
-    if (time > 4.5) return out.copy(onShelf);
-    const y = time < 2.0 ? onTable.y + (HELD - onTable.y) * smooth((time - 1.6) / 0.4)
-      : HELD + (onShelf.y - HELD) * smooth((time - 4.1) / 0.4);
-    return out.copy(hold).applyMatrix4(n.matrix).setY(y);
+    r.set(keyed(ARM, time));
+    return out.copy(TIAGO_TOOL).applyMatrix4(r.mats[8]).applyMatrix4(n.matrix).setY(out.y - 0.06);
   };
-  const LEAD = 0.25; // the replica moves this far ahead: the user acts in VR, the robot follows
+  const onShelf = pose(base, rig, 5.5, new THREE.Vector3());
+  const cylAt = (n: THREE.Object3D, r: ReturnType<typeof chainRig>, time: number, out: THREE.Vector3) => {
+    pose(n, r, time, tip);
+    return out.copy(time < 2.5 ? onTable : time < 5.5 ? tip : onShelf);
+  };
+  const LEAD = 0.2; // the replica moves this far ahead: the user acts in VR, the robot follows
   const head = new THREE.Vector3();
   const from = new THREE.Vector3();
   const update = (tt: number) => {
     const time = loopT(tt);
-    cylAt(robot, time, cyl.position);
-    cyl.visible = time < 7.3 || time > 7.6; // the trial resets: the cylinder back on the table
-    const ahead = loopT(time + LEAD);
-    cylAt(twin, ahead, twinCyl.position);
-    head.set(robot.position.x, 1.15, robot.position.z);
-    from.copy(toWorld(tmp.set(twin.position.x, 0.6, twin.position.z)));
+    cylAt(base, rig, time, cyl.position);
+    cylAt(twinBase, twin, loopT(time + LEAD), twinCyl.position);
+    head.set(base.position.x, 1.15, base.position.z);
+    from.copy(toWorld(V(twinBase.position.x, 0.6, twinBase.position.z)));
     pulses.forEach((p, i) => {
-      const f = ((time + i * 0.25) % 0.75) / 0.55;
-      p.visible = f < 1 && time < 6.4;
+      const f = ((time + i * 0.2) % 0.6) / 0.45; // one every 0.2 s, 0.45 s on the way
+      p.visible = f < 1;
       p.position.copy(from).lerp(head, clamp01(f));
     });
-    [1.4, 2.0, 3.9, 4.6].forEach((at, i) => (rows[i].visible = time > at && time < 7.6));
-    tick.visible = time > 5.0 && time < 7.6;
+    [1.6, 2.5, 5.0, 5.5].forEach((at, i) => (rows[i].visible = time > at));
+    tick.visible = time > 6.0;
   };
-  return { root, pieces, key: 2.0, update }; // the cylinder taken off the table
+  root.userData.puppet = { base, rig, tool: TIAGO_TOOL }; // for src/stories.test.ts
+  return { root, pieces, key: 5.3, update }; // placing the cylinder on the shelf
+}
+
+// ALFRED's WidowX 250 6DOF (official URDF, split per body: scans/cad/alfred/). The Kodak mini projector
+// (98 × 98 × 21 mm, lens on an edge) replaces the gripper on a printed bracket, lens along the gripper's x.
+const WX_SLEEP = [0, -1.85, 1.55, 0, 0.8, 0]; // folded, the projector tucked down by the base
+const WX_LENS = V(0.146, 0, 0.02); // the lens, in the gripper body's frame
+const WX_X = V(1, 0, 0);
+const DOWN = V(0, -1, 0);
+const THROW = 0.3; // lens above the desk while projecting (README: the tool ~0.30 m above the base)
+const IMAGE = [0.11, 0.075]; // half-size of the projected image on the desk (estimate: the throw ratio isn't given)
+const OFFSET = V(0.2, 0, -0.1); // the image, beside the tracked object (within the arm's 0.3 m reach)
+
+/** Code stand-ins for the arm's bodies (only if the link files are missing), in their URDF frames. */
+function widowxStandIn(): THREE.BufferGeometry[][] {
+  const seg = (b: THREE.Vector3, r: number) => {
+    const g = new THREE.CylinderGeometry(r, r, b.length(), 12).translate(0, b.length() / 2, 0);
+    return g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), b.clone().normalize()));
+  };
+  return [
+    [bx(0.12, 0.04, 0.12).rotateX(Math.PI / 2)],
+    [new THREE.CylinderGeometry(0.035, 0.035, 0.04, 16).rotateX(Math.PI / 2)],
+    [seg(V(0.0498, 0, 0.25), 0.02)],
+    [seg(V(0.175, 0, 0), 0.018)],
+    [seg(V(0.075, 0, 0), 0.016)],
+    [seg(V(0.065, 0, 0), 0.016)],
+    [bx(0.04, 0.03, 0.04)],
+  ];
 }
 
 /**
- * ALFRED: the webcam on the arm reads the handwritten page (its view and a line sweeping the page), then
- * the projector on the arm writes guidance onto the page under the writing, line by line.
+ * ALFRED (AIfred, arXiv 2609.38737 and its README): the student writes on the sheet and points at it;
+ * the overhead camera captures that spot (finger held still), the PC's AI (Gemini) makes hints, and the
+ * arm swings its projector over to cast them on the desk beside the sheet. The projection follows the
+ * tracked object the student slides (the arm keeps the projector above it, pointing down); turning the
+ * object pages through the hints, lifting it switches mode (here to a generated image); the student
+ * finishes on paper. A 14 s loop; the arm is posed joint by joint (IK each frame, src/ik.ts).
  */
-function alfredStory(): Story {
+function alfredStory(arm: THREE.BufferGeometry[][] | null): Story {
   const { root, pieces, add } = storyKit();
-  const { page, lens, webcam, half } = ALFRED;
-  const [hw, hd] = half;
-  const rect = [page.x - hw, page.z - hd, page.x + hw, page.z + hd];
-  const y = page.y;
-  // The page under the projector's light: a clean patch drawn over the truss (which crosses this desk at
-  // the room view), with its outline, so the sheet and everything on it reads from the whole room.
-  const lit = new THREE.Mesh(
-    new THREE.PlaneGeometry(2 * hw, 2 * hd).rotateX(-Math.PI / 2).translate(page.x, y, page.z),
-    new THREE.MeshBasicMaterial({ color: PAPER, transparent: true, opacity: 0.9, depthWrite: false, depthTest: false }),
-  );
-  lit.renderOrder = 9; // over the truss, under the scan band (10) and the marks (11)
-  root.add(lit);
-  const [x0, z0, x1, z1] = rect;
-  add(root, lines([x0, y, z0, x1, y, z0, x1, y, z0, x1, y, z1, x1, y, z1, x0, y, z1, x0, y, z1, x0, y, z0]), { ...SIGN, onTop: true });
-  // The student's handwriting: three zigzag rows at the top of the page.
-  const zig = (z: number, len: number) => Array.from({ length: 9 }, (_, i) => V(rect[0] + 0.025 + (len * i) / 8, y, z + (i % 2 ? 0.006 : -0.006)));
-  add(root, lines([[-0.11, 0.3], [-0.08, 0.22], [-0.05, 0.27]].flatMap(([dz, len]) => {
-    const p = zig(page.z + dz, len);
-    return p.slice(1).flatMap((q, i) => [...p[i].toArray(), ...q.toArray()]);
-  })), { ...SIGN, onTop: true });
-  const camera = scanner(add, root, webcam, rect, y);
-  const corners = [V(rect[0], y, rect[1]), V(rect[2], y, rect[1]), V(rect[2], y, rect[3]), V(rect[0], y, rect[3])];
-  const beam = add(root, lines(corners.flatMap((c) => dashed(lens, c, 0.03, 0.025))), { ...SIGN, weight: 1.4, onTop: true });
-  // A faint cone of light from the lens to the page (four sides), also over the truss.
+  const { top, paper, paperHalf: [hw, hd], objA, objB, eye, screen } = ALFRED;
+  const y = paper.y;
+  const PERIOD = 14;
+  const chain = WX250S as Chain;
+  const base = new THREE.Matrix4().makeTranslation(ALFRED.arm.x, ALFRED.arm.y, ALFRED.arm.z).multiply(new THREE.Matrix4().makeRotationY(-Math.PI / 2)).multiply(Z_UP_TO_Y_UP); // base x towards the desk front
+  const rig = chainRig(arm ?? widowxStandIn(), chain, root, base, { crease: 40 });
+  pieces.push(...rig.pieces);
+  // Projector on its bracket, in the gripper body's frame.
+  add(rig.nodes[6], {
+    solids: [
+      bx(0.03, 0.012, 0.03, 0.035, -0.006, 0.0).rotateX(Math.PI / 2), // printed bracket
+      bx(0.098, 0.021, 0.098, 0.092, -0.0105, 0.02).rotateX(Math.PI / 2).translate(0, 0.02, 0.0), // projector body
+      new THREE.CylinderGeometry(0.008, 0.008, 0.01, 14).rotateZ(Math.PI / 2).translate(0.142, 0, 0.02), // lens
+    ],
+    wires: [0.06, 0.012, 0.02, 0.0, 0.03, 0.0], // its cable
+  }, { crease: 40 });
+
+  // The sheet: lit by the room (a patch drawn over the truss, which crosses this desk at the room view).
+  const [x0, z0, x1, z1] = [paper.x - hw, paper.z - hd, paper.x + hw, paper.z + hd];
+  const patch = (w: number, d: number, color: number, order: number) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(2 * w, 2 * d).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, depthWrite: false, depthTest: false }));
+    m.renderOrder = order;
+    return m;
+  };
+  const sheet = patch(hw, hd, PAPER, 8);
+  sheet.position.copy(paper);
+  root.add(sheet);
+  const ON: Opts = { ...SIGN, onTop: true };
+  add(root, lines([x0, y, z0, x1, y, z0, x1, y, z0, x1, y, z1, x1, y, z1, x0, y, z1, x0, y, z1, x0, y, z0]), { ...ON, weight: 1.6 });
+  // Handwriting: three rows of the problem, then the student's answer; each row is drawn as it is written.
+  const zig = (len: number) => Array.from({ length: 9 }, (_, i) => [(len * i) / 8, 0, i % 2 ? 0.006 : -0.006]).flatMap((p, i, a) => (i ? [...a[i - 1], ...p] : []));
+  const ROWS: [number, number, number, number][] = [[-0.08, 0.16, 1.3, 1.9], [-0.045, 0.12, 1.9, 2.5], [-0.01, 0.15, 2.5, 3.1], [0.09, 0.1, 12.3, 13.0]]; // dz, length, start, end
+  const rowX = paper.x - 0.03; // the writing, on the sheet's right half
+  const rows = ROWS.map(([dz, len]) => {
+    const n = add(root, lines(zig(len)), { ...ON, weight: 1.3 });
+    n.position.set(rowX, y, paper.z + dz);
+    return n;
+  });
+  const pen = add(root, lines([0, 0, 0, 0.03, 0.13, 0.07]), { ...ON, weight: 1.6 }); // the pen, as it writes
+  // Pointing: a finger held still over the problem; the camera captures that region.
+  const finger = add(root, { solids: [new THREE.SphereGeometry(0.01, 10, 8)], wires: [0, 0, 0, 0.05, 0.12, 0.13, 0.05, 0.12, 0.13, 0.05, 0.12, 0.2] }, { ...ON, weight: 2.4 }); // fingertip, finger, hand
+  finger.position.set(paper.x + 0.05, y + 0.01, paper.z - 0.05);
+  const camera = scanner(add, root, eye, [rowX - 0.01, paper.z - 0.11, rowX + 0.18, paper.z + 0.01], y);
+  // The AI step: the capture to the PC (monitor) and the answer on to the projector.
+  const toPC = add(root, ball(PULSE), DATA);
+  const toArm = add(root, ball(PULSE), DATA);
+  // The tracked object (OptiTrack marker cluster on a puck) the student slides, turns and lifts.
+  const obj = new THREE.Object3D();
+  root.add(obj);
+  const puck: ModelParts = { solids: [new THREE.CylinderGeometry(0.035, 0.035, 0.025, 20).translate(0, 0.0125, 0)], wires: [] };
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * 2 * Math.PI + 0.4;
+    const tip = V(0.05 * Math.cos(a), 0.05 + 0.012 * i, 0.05 * Math.sin(a));
+    puck.wires.push(0, 0.025, 0, ...tip.toArray());
+    puck.solids.push(new THREE.SphereGeometry(0.008, 8, 6).translate(tip.x, tip.y, tip.z));
+  }
+  add(obj, puck, { crease: 40 });
+  // The projection: a cone of light from the lens, the lit image (over the truss) and what it shows.
+  const proj = new THREE.Object3D();
+  root.add(proj);
+  const [iw, id] = IMAGE;
+  const corners = [V(-iw, 0, -id), V(iw, 0, -id), V(iw, 0, id), V(-iw, 0, id)];
+  const coneTop = V(0, THROW, 0);
   const cone = new THREE.Mesh(
-    new THREE.BufferGeometry().setFromPoints(corners.flatMap((c, i) => [lens, c, corners[(i + 1) % 4]])),
+    new THREE.BufferGeometry().setFromPoints(corners.flatMap((c, i) => [coneTop, c, corners[(i + 1) % 4]])),
     new THREE.MeshBasicMaterial({ color: LIGHT, transparent: true, opacity: 0.35, depthWrite: false, depthTest: false, side: THREE.DoubleSide }),
   );
   cone.renderOrder = 9;
-  root.add(cone);
-  const guidance = [[-0.01, 0.33], [0.03, 0.25], [0.07, 0.35], [0.11, 0.18]].map(([dz, len]) =>
-    add(root, lines(dashed(V(rect[0] + 0.02, y, page.z + dz), V(rect[0] + 0.02 + len, y, page.z + dz), 0.015, 0.01)), { ...SIGN, weight: 1.6, onTop: true }), // projected light: reads through the truss at room view
-  );
+  const image = patch(iw, id, LIGHT, 9);
+  proj.add(cone, image);
+  const edge = corners.flatMap((c, i) => [...c.toArray(), ...corners[(i + 1) % 4].toArray()]);
+  add(proj, lines([...edge, ...corners.flatMap((c) => dashed(coneTop, c, 0.03, 0.025))]), { ...ON, weight: 1.3 });
+  const at = (x: number, z: number) => [x * iw, 0, z * id];
+  const row = (z: number, len: number, from = -0.8) => dashed(V(from * iw, 0, z * id), V((from + len) * iw, 0, z * id), 0.012, 0.008);
+  // Homework mode: hint rows and a boxed formula; page 2: a worked example (a sketch and two rows).
+  const hints = [row(-0.6, 1.3), row(-0.25, 1.0), row(0.1, 1.4)].map((w) => add(proj, lines(w), { ...ON, weight: 1.4 }));
+  const formula = add(proj, lines([...at(0.25, 0.35), ...at(0.8, 0.35), ...at(0.8, 0.35), ...at(0.8, 0.8), ...at(0.8, 0.8), ...at(0.25, 0.8), ...at(0.25, 0.8), ...at(0.25, 0.35), ...at(0.35, 0.58), ...at(0.7, 0.58)]), { ...ON, weight: 1.4 });
+  const page2 = add(proj, lines([...at(-0.75, 0.6), ...at(-0.15, 0.6), ...at(-0.15, 0.6), ...at(-0.15, -0.5), ...at(-0.15, -0.5), ...at(-0.75, 0.6), ...row(-0.3, 0.9, -0.05), ...row(0.2, 0.7, -0.05)]), { ...ON, weight: 1.4 });
+  // Generate-image mode (after the lift): a framed picture, hills and a sun.
+  const picture = add(proj, lines([
+    ...at(-0.7, -0.7), ...at(0.7, -0.7), ...at(0.7, -0.7), ...at(0.7, 0.7), ...at(0.7, 0.7), ...at(-0.7, 0.7), ...at(-0.7, 0.7), ...at(-0.7, -0.7),
+    ...at(-0.7, 0.5), ...at(-0.3, -0.1), ...at(-0.3, -0.1), ...at(0.05, 0.3), ...at(0.05, 0.3), ...at(0.3, 0.0), ...at(0.3, 0.0), ...at(0.7, 0.45),
+    ...Array.from({ length: 12 }, (_, i) => [0.4 + 0.12 * Math.cos((i / 12) * 2 * Math.PI), -0.35 + 0.17 * Math.sin((i / 12) * 2 * Math.PI)]).flatMap((p, i, a) => [...at(p[0], p[1]), ...at(a[(i + 1) % 12][0], a[(i + 1) % 12][1])]),
+  ]), { ...ON, weight: 1.4 });
+
+  // The object's path: at A; slid to B (8.4-9.6 s), turned (9.6-10.8 s), lifted and set down
+  // (10.8-12.2 s); back to A as the session closes (13.2-14 s).
+  const OBJ: [number, number[]][] = [
+    [8.4, [objA.x, objA.z, 0, 0]], [9.6, [objB.x, objB.z, 0, 0]], [10.8, [objB.x, objB.z, Math.PI / 2, 0]],
+    [11.4, [objB.x, objB.z, Math.PI / 2, 0.12]], [12.2, [objB.x, objB.z, Math.PI / 2, 0]], [13.2, [objB.x, objB.z, Math.PI / 2, 0]],
+    [14, [objA.x, objA.z, 0, 0]],
+  ];
+  const aim = new THREE.Vector3();
+  const lens = new THREE.Vector3();
   const update = (t: number) => {
-    const time = loopT(t);
-    camera.show(time > 0.3 && time < 2.2);
-    camera.sweep((time - 0.3) / 1.9);
-    beam.visible = cone.visible = time > 2.6 && time < 7.5;
-    lit.material.color.set(beam.visible ? LIGHT : PAPER);
-    guidance.forEach((r, i) => (r.visible = beam.visible && time > 3.0 + 0.8 * i));
+    const time = ((t % PERIOD) + PERIOD) % PERIOD;
+    const [ox, oz, turn, lift] = keyed(OBJ, time);
+    obj.position.set(ox, top + lift, oz);
+    obj.rotation.y = turn;
+    // The arm: asleep, out to the image beside the object (5.0-6.4 s), following it, back (13.2-14 s).
+    aim.set(ox + OFFSET.x, y + THROW, oz + OFFSET.z);
+    const out = smooth((time - 5.0) / 1.4) * (1 - smooth((time - 13.2) / 0.7));
+    const q = out > 0 ? solveReach(chain, base, [Math.atan2(aim.x - ALFRED.arm.x, aim.z - ALFRED.arm.z), -0.2, 0.4, 0, 1.3, 0], [0, 1, 2, 4], { body: 6, tool: WX_LENS, target: aim, axis: WX_X, dir: DOWN }, 16) : WX_SLEEP;
+    rig.set(WX_SLEEP.map((s, i) => s + (q[i] - s) * out));
+    lens.copy(WX_LENS).applyMatrix4(rig.mats[6]);
+    // Writing, then the answer.
+    rows.forEach((r, i) => {
+      const [, , t0, t1] = ROWS[i];
+      r.visible = time > t0;
+      r.scale.x = Math.max(0.001, clamp01((time - t0) / (t1 - t0)));
+    });
+    const writing = ROWS.find(([, , t0, t1]) => time > t0 && time < t1);
+    pen.visible = !!writing;
+    if (writing) pen.position.set(rowX + writing[1] * clamp01((time - writing[2]) / (writing[3] - writing[2])), y, paper.z + writing[0]);
+    // Pointing and the capture.
+    finger.visible = time > 3.3 && time < 4.7;
+    camera.show(time > 3.6 && time < 4.7);
+    camera.sweep((time - 3.6) / 1.1);
+    toPC.visible = time > 4.7 && time < 5.3;
+    fly(eye, screen, (time - 4.7) / 0.6, 0.15, toPC.position);
+    toArm.visible = time > 5.6 && time < 6.3;
+    fly(screen, lens, (time - 5.6) / 0.7, 0.2, toArm.position);
+    // The projection, under the lens while it is on.
+    proj.visible = time > 6.4 && time < 13.2;
+    proj.position.set(lens.x, y, lens.z);
+    hints.forEach((h, i) => (h.visible = time > 6.6 + 0.4 * i && time < 10.2));
+    formula.visible = time > 7.8 && time < 10.2;
+    page2.visible = time > 10.2 && time < 11.5;
+    picture.visible = time > 11.5;
   };
-  return { root, pieces, key: 5.8, update };
+  root.userData.alfred = { rig, lens: () => lens.clone(), period: PERIOD }; // for src/stories.test.ts
+  return { root, pieces, key: 8.2, period: PERIOD, update };
 }
 
+// RODEO's Panther + ViperX 300S. Arm poses solved offline (least squares on the official URDF): folded
+// "sleep", above and at the trash on the floor and carrying it (from milan-website), and above and at
+// its spot on the deck behind the arm (src/ik.ts).
+const VX = {
+  sleep: [0, -1.88, 1.5, 0, 0.8, 0],
+  floorAbove: [0, 0.951, 0.208, 0, 0.411, 0],
+  floor: [0, 1.257, -0.01, 0, 0.323, 0],
+  carry: [0, -0.772, 0.88, 0, 0.185, 0],
+  deckAbove: [-2.583, 0.07, 0.074, 0, 1.426, 0],
+  deck: [-2.583, 0.199, 0.326, 0, 1.046, 0],
+};
+const VX_TOOL = V(0.1072, 0, 0); // between the fingertips, in the gripper body's frame
+const PANTHER_FLOOR = 0.192; // base_link above the floor (wheel radius)
+const PANTHER = new THREE.Matrix4().makeTranslation(0, PANTHER_FLOOR, 0).multiply(Z_UP_TO_Y_UP);
+const ARM_MOUNT = PANTHER.clone().multiply(new THREE.Matrix4().makeTranslation(0.2, 0, 0.19)); // on the deck, forward
+
 /**
- * RODEO (an autonomous robot organization, transparent and accountable): the Panther undocks, drives to
- * a piece of trash on the floor, picks it up and stows it on its deck. It submits the job as proof to
- * the organization's chain (a pulse up to the blocks over the desk), a new block is added and it is paid
- * a token. It drives back to the charger, pays the token for charging, and its battery fills.
+ * RODEO (pre-print Sec. IV): the organization's task is cleaning, the robot does it and is paid for it.
+ * The Panther undocks and turns to face the room, its ViperX picks a can off the floor and stows it on
+ * the deck; it submits the job as proof to the DAO (a pulse up to the chain over the desk), a new block is
+ * added and it is paid a token. Its battery has run down doing the work, so it drives back to the
+ * charger, pays the token for charging, and the battery fills. Joint by joint from the official URDFs
+ * (src/chain.ts); mechanism and motion from milan-website. (There, the can goes into iTrash beside the
+ * desk; in this lab iTrash stands at the far wall, so the robot keeps it on its deck.)
  */
-function rodeoStory(body: ModelParts): Story {
+function rodeoStory(panther: THREE.BufferGeometry[] | null, arm: THREE.BufferGeometry[][] | null): Story {
   const { root, pieces, add } = storyKit();
-  const { dock, charger } = RODEO;
-  const item = V(-0.3, 0, 1.05); // clear of the chair and of PUPPET next door
-  const REACH = 0.62; // the arm's gripper, ahead of the base centre (facing -z before the yaw)
-  const BASE: [number, number[]][] = [
-    [0, [dock.x, dock.z, 0]],
-    [0.7, [dock.x, 0.95, 0]],
-    [1.5, [item.x - REACH, item.z, -Math.PI / 2]], // facing +x, the trash ahead
-    [2.7, [item.x - REACH, item.z, -Math.PI / 2]],
-    [4.2, [item.x - REACH, item.z, -Math.PI / 2]],
-    [5.0, [dock.x, 0.95, 0]],
-    [5.6, [dock.x, dock.z, 0]],
-  ];
+  const { dock, charger, item } = RODEO;
   const robot = new THREE.Object3D();
   robot.matrixAutoUpdate = false;
   root.add(robot);
-  add(robot, body, { crease: body.crease });
-  const trash = add(root, { solids: [new THREE.CylinderGeometry(0.033, 0.033, 0.12, 16).translate(0, 0.06, 0)], wires: [] }, { crease: 40 });
-  const grip = V(0, 0.42, -REACH); // in the robot's frame
-  const stowed = V(0.08, 0.32, 0.2);
-  // The organization's chain over the desk: blocks, and the newest that joins once the proof is checked.
+  if (panther) {
+    const body = add(robot, { solids: panther, wires: [] }, { crease: 40 });
+    body.matrixAutoUpdate = false;
+    body.matrix.copy(PANTHER);
+  } else add(robot, rodeo()); // the code stand-in, arm folded
+  const rig = chainRig(arm ?? [], VX300S as Chain, robot, ARM_MOUNT, { crease: 40 });
+  pieces.push(...rig.pieces);
+  const pick = [item.x, item.z - 0.6, FACE_ROOM]; // the can 0.6 m ahead, the arm towards the viewer
+  const BASE: [number, number[]][] = [
+    [0, [dock.x, dock.z, FACE_WALL]],
+    [0.6, [dock.x, 0.8, FACE_WALL]],
+    [1.4, pick],
+    [4.2, pick],
+    [5.2, [dock.x, 0.8, FACE_WALL]],
+    [5.9, [dock.x, dock.z, FACE_WALL]],
+  ];
+  const ARM: [number, number[]][] = [
+    [1.4, VX.sleep], [1.9, VX.floorAbove], [2.2, VX.floor], [2.7, VX.carry],
+    [3.2, VX.deckAbove], [3.5, VX.deck], [3.7, VX.deckAbove], [4.2, VX.sleep],
+  ];
+  const trash = add(root, { solids: [new THREE.CylinderGeometry(0.033, 0.033, 0.12, 16)], wires: [] }, { crease: 40 });
+  const GRIP = 0.022; // the gripper holds the can this far above its middle
+  const stowed = V(-0.12, 0.382 + 0.06, 0.2); // the can's middle on the deck, behind the arm (robot frame)
+  // The DAO: a chain of blocks over the desk; the newest joins once the proof is verified.
   const S = 0.07;
   const chainY = 1.55;
   const xs = [0.45, 0.27, 0.09, -0.09];
@@ -340,77 +552,177 @@ function rodeoStory(body: ModelParts): Story {
   const blockAt = V(-0.27, chainY + S / 2, -0.3);
   const proof = add(root, ball(PULSE), DATA);
   const token = add(root, ball(PULSE), TOKEN);
-  // Battery on the back of the deck: four cells, filled (ink) by charge.
-  const cellY = [0, 1, 2, 3].map((i) => 0.4 + i * 0.055);
-  add(robot, { solids: [...cellY.map((cy) => bx(0.045, 0.045, 0.045, 0, cy, 0.3)), bx(0.02, 0.012, 0.02, 0, cellY[3] + 0.045, 0.3)], wires: [] }, SIGN);
-  const cells = cellY.map((cy) => add(robot, { solids: [bx(0.047, 0.047, 0.047, 0, cy - 0.001, 0.3)], wires: [] }, TOKEN));
-  const onTop = V(0, cellY[3] + 0.12, 0.3);
+  // Battery standing on the back of the deck: four cells, filled (ink) by charge.
+  const cellY = [0, 1, 2, 3].map((i) => 0.42 + i * 0.055);
+  add(robot, { solids: [...cellY.map((y) => bx(0.045, 0.045, 0.045, -0.28, y, 0)), bx(0.02, 0.012, 0.02, -0.28, cellY[3] + 0.045, 0)], wires: [] }, SIGN);
+  const cells = cellY.map((y) => add(robot, { solids: [bx(0.047, 0.047, 0.047, -0.28, y - 0.001, 0)], wires: [] }, TOKEN));
+  const onTop = V(-0.28, cellY[3] + 0.1, 0);
 
-  const tip = new THREE.Vector3();
   const topW = new THREE.Vector3();
   const update = (t: number) => {
     const time = loopT(t);
     placeBase(robot, keyed(BASE, time));
+    rig.set(keyed(ARM, time));
     topW.copy(onTop).applyMatrix4(robot.matrix);
-    // The trash: on the floor, lifted by the gripper, stowed on the deck, unloaded at the dock.
+    // The can: on the floor, in the gripper, then on the deck; unloaded at the dock (a new one next loop).
     trash.visible = time < 7.4;
-    if (time < 1.7) trash.position.copy(item);
-    else if (time < 2.4) trash.position.copy(item).lerp(tip.copy(grip).applyMatrix4(robot.matrix), smooth((time - 1.7) / 0.7));
-    else trash.position.copy(grip).lerp(stowed, smooth((time - 2.4) / 0.4)).applyMatrix4(robot.matrix);
-    proof.visible = time > 2.9 && time < 3.5;
-    fly(topW, blockAt, (time - 2.9) / 0.6, 0.25, proof.position);
-    block.visible = time >= 3.5;
-    token.visible = time > 3.5 && time < 6.2;
-    if (time < 4.1) fly(blockAt, topW, (time - 3.5) / 0.6, 0.25, token.position);
-    else if (time < 5.7) token.position.copy(topW);
-    else fly(topW, charger, (time - 5.7) / 0.5, 0.1, token.position);
-    const lit = time < 1.5 ? 4 : time < 4.6 ? 3 : time < 6.4 ? 2 : time < 7.1 ? 3 : 4;
+    if (time < 2.2) trash.position.set(item.x, 0.06, item.z);
+    else if (time < 3.5) trash.position.copy(VX_TOOL).applyMatrix4(rig.mats[6]).applyMatrix4(robot.matrix).y -= GRIP;
+    else trash.position.copy(stowed).applyMatrix4(robot.matrix);
+    proof.visible = time > 4.0 && time < 4.6;
+    fly(topW, blockAt, (time - 4.0) / 0.6, 0.25, proof.position);
+    block.visible = time >= 4.6;
+    token.visible = time > 4.6 && time < 6.5;
+    if (time < 5.2) fly(blockAt, topW, (time - 4.6) / 0.6, 0.25, token.position);
+    else if (time < 6.0) token.position.copy(topW);
+    else fly(topW, charger, (time - 6.0) / 0.5, 0.1, token.position);
+    const lit = time < 1.4 ? 4 : time < 3.8 ? 3 : time < 6.6 ? 2 : time < 7.1 ? 3 : 4;
     cells.forEach((c, i) => (c.visible = i < lit));
   };
-  return { root, pieces, key: 3.8, update };
+  root.userData.rodeo = { robot, rig, tool: VX_TOOL }; // for src/stories.test.ts
+  return { root, pieces, key: 2.2, update }; // the gripper at the can
+}
+
+// DJESTHESIA's fluid colours: the music's spectrum, low (red), mid (green), high (blue); soft, so the
+// site's highlight blue stays distinct.
+const BANDS = [new THREE.Color(0xef8a7a), new THREE.Color(0x93d39a), new THREE.Color(0x8fb4ea)];
+
+/** A mocap glove, palm down, fingers towards -z: palm, four fingers and a thumb, three markers on posts. */
+function glove(): ModelParts {
+  const solids: THREE.BufferGeometry[] = [bx(0.08, 0.025, 0.09)];
+  const wires: number[] = [];
+  for (const x of [-0.03, -0.01, 0.01, 0.03]) wires.push(x, 0.012, -0.045, x, 0.0, -0.11);
+  wires.push(0.04, 0.012, 0.0, 0.08, 0.0, -0.04); // thumb
+  for (const [x, z, h] of [[-0.025, 0.02, 0.04], [0.02, 0.025, 0.05], [0.0, -0.025, 0.035]]) {
+    wires.push(x, 0.025, z, x, 0.025 + h, z);
+    solids.push(new THREE.SphereGeometry(0.009, 8, 6).translate(x, 0.025 + h, z));
+  }
+  return { solids, wires };
 }
 
 /**
- * DJESTHESIA (tangible multimedia for DJs): the DJ's hands on the controls craft sound and visuals
- * together. A jog wheel turns and the crossfader slides; each beat (120 BPM) goes out as sound (arcs off
- * the audience side of the booth) and as a pulse to the visuals projected on the table beside the decks
- * (as in the project's video), which kick on the beat and change shape with the crossfader (ring on one
- * side, square on the other).
+ * DJESTHESIA (project page, code and photos): the DJ mixes on the mixer and decks; the music's spectrum
+ * colours a fluid projected on the table (low red, mid green, high blue) and every kick makes it splash.
+ * Turning an EQ knob shifts the colours (0-2 s). The DJ's mocap-gloved hand pushes the fluid around and
+ * each kick injects more where the hand is (2-4.5 s). Then, one hand held in the air arms the drawing and
+ * the other draws an EQ curve in the air (dots joined by a line), which reshapes the sound: the curve goes
+ * to the mixer and the fluid's colours follow it (4.5-7.5 s). 120 BPM.
  */
 function djStory(): Story {
   const { root, pieces, add } = storyKit();
-  const top = 0.74; // as djBooth() in src/models.ts
-  const jog = add(root, lines([0, 0, 0, 0.11, 0, 0]), { ...SIGN, weight: 1.8 }); // the platter's mark
-  jog.position.set(-0.36, top + 0.091, 0);
-  const cap = add(root, { solids: [bx(0.03, 0.016, 0.02)], wires: [] }, TOKEN);
-  const floor = V(-0.71, top + 0.003, 0.02); // the table's free end
-  const ring = add(root, lines(dashedArc(0, 0, 0, 0.12, 0, 2 * Math.PI)), { ...SIGN, weight: 1.8 });
-  const c = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, z]) => V(x * 0.1, 0, z * 0.1));
-  const square = add(root, lines(c.flatMap((p, i) => [...p.toArray(), ...c[(i + 1) % 4].toArray()])), { ...SIGN, weight: 1.8 });
-  ring.position.copy(floor);
-  square.position.copy(floor);
-  const arcs = [0.45, 0.7, 0.95].map((r) => add(root, lines(dashedArc(0, top + 0.12, -0.05, r, Math.PI * 1.25, Math.PI * 1.75)), { ...SIGN, weight: 1.4 }));
-  const beat = add(root, ball(PULSE), DATA);
-  const mixer = V(0, top + 0.12, 0.05);
+  const { top, mixer, knob, fluid: [x0, z0, x1, z1], lens } = DJ;
+  const y = top + 0.003;
+  const cx = (x0 + x1) / 2;
+  const cz = (z0 + z1) / 2;
   const BEAT = 0.5;
+  const ON: Opts = { ...SIGN, onTop: true };
+  // The projected area and the light from the lens (over the truss, like the other projections).
+  const corners = [V(x0, y, z0), V(x1, y, z0), V(x1, y, z1), V(x0, y, z1)];
+  add(root, lines([...corners.flatMap((c, i) => [...c.toArray(), ...corners[(i + 1) % 4].toArray()]), ...corners.flatMap((c) => dashed(lens, c, 0.04, 0.04))]), { ...ON, weight: 1.2 });
+  // The fluid: soft blobs that drift, swell on each kick and take the spectrum's colours.
+  const blobs = Array.from({ length: 9 }, (_, i) => {
+    const m = new THREE.Mesh(new THREE.CircleGeometry(1, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: BANDS[i % 3], transparent: true, opacity: 0.6, depthWrite: false, depthTest: false }));
+    m.renderOrder = 9;
+    root.add(m);
+    return m;
+  });
+  const splashes = [0, 1].map(() => add(root, lines(dashedArc(0, 0, 0, 1, 0, 2 * Math.PI)), { ...ON, weight: 1.6 }));
+  // The knob the DJ turns: a mark on its cap.
+  const mark = add(root, lines([0, 0, 0, 0.012, 0, 0]), { ...ON, weight: 2 });
+  mark.position.copy(knob).setY(knob.y + 0.018);
+  // The gloves (right: knob, then arming; left: pushing the fluid, then drawing).
+  const right = add(root, glove(), { crease: 40 });
+  const left = add(root, glove(), { crease: 40 });
+  // The EQ curve drawn in the air above the table: dots as the hand passes, then the line through them.
+  const N = 9;
+  const curveX = (i: number) => -0.55 + (i / (N - 1)) * 0.7;
+  const BASE_H = 1.22;
+  const curveH = (i: number) => BASE_H + 0.16 * Math.cos((2 * Math.PI * i) / (N - 1)) - 0.04; // lows and highs up, mids cut
+  const CZ = 0.25;
+  const dots = Array.from({ length: N }, (_, i) => {
+    const d = add(root, ball(0.016), { fill: LIGHT, color: INK, onTop: true });
+    d.position.set(curveX(i), curveH(i), CZ);
+    return d;
+  });
+  const flat = add(root, lines(dashed(V(curveX(0), BASE_H, CZ), V(curveX(N - 1), BASE_H, CZ), 0.03, 0.03)), ON); // the flat EQ it reshapes
+  const curve = add(root, lines(Array.from({ length: N - 1 }, (_, i) => [curveX(i), curveH(i), CZ, curveX(i + 1), curveH(i + 1), CZ]).flat()), { ...ON, weight: 1.8 });
+  const armBox = V(0.4, 1.3, 0.3); // hand 1 held in here arms the drawing
+  const B = 0.07;
+  const cube = [-1, 1].flatMap((a) => [-1, 1].flatMap((b) => [-1, 1].map((c) => V(a * B, b * B, c * B).add(armBox))));
+  const edges = cube.flatMap((p, i) => cube.slice(i + 1).filter((q) => Math.abs(p.distanceTo(q) - 2 * B) < 1e-6).map((q) => [p, q]));
+  const armBoxLines = add(root, lines(edges.flatMap(([p, q]) => dashed(p, q, 0.02, 0.015))), ON);
+  const send = add(root, ball(PULSE), DATA); // the curve, to the mixer's graphic EQ
+
+  // Hand paths [time, x, y, z].
+  const R: [number, number[]][] = [
+    [0, [knob.x, knob.y + 0.06, knob.z + 0.06]], [2.0, [knob.x, knob.y + 0.06, knob.z + 0.06]], [2.4, [0.3, 1.0, 0.35]],
+    [4.3, [0.3, 1.0, 0.35]], [4.8, [armBox.x, armBox.y, armBox.z]], [7.0, [armBox.x, armBox.y, armBox.z]], [7.6, [0.3, 1.0, 0.45]], [8, [knob.x, knob.y + 0.06, knob.z + 0.06]],
+  ];
+  const sweep = (f: number) => [x0 + 0.3 + 0.45 * Math.sin(f * Math.PI * 2) * 0.5 + 0.25, top + 0.06, cz + 0.18 * Math.sin(f * Math.PI * 2 + 1)];
+  const leftAt = (time: number): number[] => {
+    if (time < 1.8) return [-0.6, 0.95, 0.45];
+    if (time < 2.2) return keyed([[1.8, [-0.6, 0.95, 0.45]], [2.2, sweep(0)]], time);
+    if (time < 4.4) return sweep((time - 2.2) / 2.2);
+    if (time < 4.9) return keyed([[4.4, sweep(1)], [4.9, [curveX(0), curveH(0), CZ]]], time);
+    if (time < 6.3) {
+      const f = (time - 4.9) / 1.4;
+      const i = f * (N - 1);
+      const k = Math.min(N - 2, Math.floor(i));
+      return [curveX(0) + f * 0.7, curveH(k) + (curveH(k + 1) - curveH(k)) * (i - k), CZ];
+    }
+    return keyed([[6.3, [curveX(N - 1), curveH(N - 1), CZ]], [7.2, [-0.6, 0.95, 0.45]]], time);
+  };
+  const hand = new THREE.Vector3();
+  const weights = [0, 0, 0];
   const update = (t: number) => {
     const time = loopT(t);
-    jog.rotation.y = -time * Math.PI; // a slow scratch
-    const x = 0.05 * Math.sin((time / STORY_PERIOD) * 2 * Math.PI); // crossfader, one sweep per loop
-    cap.position.set(x, top + 0.08, 0.12);
     const ph = (time % BEAT) / BEAT;
-    const s = 1 + 0.25 * Math.exp(-ph * 6); // the visuals kick on the beat
-    const mix = (x + 0.05) / 0.1;
-    ring.visible = mix < 0.5;
-    square.visible = !ring.visible;
-    ring.scale.setScalar(s);
-    square.scale.setScalar(s);
-    square.rotation.y = mix * Math.PI / 2;
-    arcs.forEach((a, i) => (a.visible = Math.abs(ph * 3 - i) < 0.8));
-    beat.visible = ph < 0.6;
-    fly(mixer, floor, ph / 0.6, 0.12, beat.position);
+    const kick = Math.exp(-ph * 5);
+    right.position.fromArray(keyed(R, time));
+    left.position.fromArray(leftAt(time));
+    // Knob: turned through the first two seconds (its EQ shifts the spectrum from lows to highs).
+    const turn = smooth(time / 2) * (1 - smooth((time - 7.2) / 0.8));
+    mark.rotation.y = -turn * 2.4;
+    // The spectrum's weights: the knob, then the drawn curve's shape, colour the fluid.
+    const eq = smooth((time - 6.4) / 0.6) * (1 - smooth((time - 7.4) / 0.6));
+    weights[0] = 0.9 - 0.6 * turn + 0.4 * eq;
+    weights[1] = 0.4 + 0.3 * Math.sin(time * 1.3);
+    weights[2] = 0.2 + 0.6 * turn - 0.5 * eq;
+    // Blobs: drifting, pulled after the hand while it pushes (2.2-4.4 s), swelling on each kick.
+    const pushing = time > 2.2 && time < 4.4;
+    blobs.forEach((b, i) => {
+      const a = i * 2.4 + time * 0.35;
+      let bx0 = cx + (x1 - x0) * 0.36 * Math.sin(a + i);
+      let bz0 = cz + (z1 - z0) * 0.32 * Math.cos(a * 1.3 + i * 0.7);
+      if (pushing && i < 5) {
+        hand.fromArray(leftAt(Math.max(2.2, time - 0.12 * (i + 1))));
+        const f = smooth((time - 2.2) / 0.4) * (1 - smooth((time - 4.0) / 0.4));
+        bx0 += (hand.x - bx0) * f;
+        bz0 += (hand.z - bz0) * f;
+      }
+      b.position.set(bx0, y, bz0);
+      b.scale.setScalar((0.1 + 0.03 * (i % 3)) * (1 + 0.3 * kick));
+      const band = i % 3;
+      (b.material as THREE.MeshBasicMaterial).color.copy(BANDS[band]);
+      (b.material as THREE.MeshBasicMaterial).opacity = 0.25 + 0.5 * Math.min(1, Math.max(0, weights[band]));
+    });
+    // A splash on each kick: in the middle of the fluid, or where the hand is while it pushes.
+    splashes.forEach((s, i) => {
+      const f = ((time + i * BEAT) % (2 * BEAT)) / (2 * BEAT);
+      s.visible = f < 0.8;
+      const p = pushing ? leftAt(time - f * 2 * BEAT) : [cx + 0.15 * Math.sin(Math.floor(time / BEAT) * 1.7), y, cz];
+      s.position.set(p[0], y, p[2]);
+      s.scale.setScalar(0.03 + 0.14 * f);
+    });
+    // Drawing: armed while the right hand is in the box; dots as the left hand passes; the line; sent.
+    armBoxLines.visible = time > 4.6 && time < 7.0;
+    dots.forEach((d, i) => (d.visible = time > 4.9 + (1.4 * i) / (N - 1) && time < 7.4));
+    curve.visible = time > 6.3 && time < 7.4;
+    flat.visible = time > 4.8 && time < 7.4;
+    send.visible = time > 6.4 && time < 7.0;
+    fly(V(curveX(N - 1), curveH(N - 1), CZ), V(mixer.x, mixer.y + 0.1, mixer.z), (time - 6.4) / 0.6, 0.1, send.position);
   };
-  return { root, pieces, key: 1.05, update };
+  return { root, pieces, key: 5.9, update }; // drawing the curve, the fluid on the table
 }
 
 /**
@@ -725,11 +1037,11 @@ export async function buildStory(robot: NonNullable<Project['robot']>, files: Re
   const story = await (async () => {
     switch (robot.shape) {
       case 'puppet-setup':
-        return puppetStory(await slotBody(movingSlot('puppet-setup'), files));
+        return puppetStory(await loadChain(TIAGO_CHAIN as Chain, files));
       case 'rodeo-station':
-        return rodeoStory(await slotBody(movingSlot('rodeo-station'), files));
+        return rodeoStory(await loadPanther(files), await loadChain(VX300S as Chain, files));
       case 'alfred-desk':
-        return alfredStory();
+        return alfredStory(await loadChain(WX250S as Chain, files));
       case 'dj-booth':
         return djStory();
       case 'itrash':

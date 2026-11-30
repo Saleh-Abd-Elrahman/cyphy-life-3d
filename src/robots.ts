@@ -4,7 +4,7 @@ import { MODELS, type ModelParts } from './models';
 import { modelUrl, type Project } from './ui';
 
 // CAD models in scans/cad/ are bundled with the build; projects name them in `robot.model`.
-export const CAD_FILES = import.meta.glob('../scans/cad/*.{glb,gltf,stl,GLB,GLTF,STL}', {
+export const CAD_FILES = import.meta.glob('../scans/cad/**/*.{glb,gltf,stl,GLB,GLTF,STL}', {
   query: '?url',
   import: 'default',
   eager: true,
@@ -14,8 +14,8 @@ export const CAD_CREASE = 40; // degrees; CAD tessellation produces faint dashes
 type RobotSpec = NonNullable<Project['robot']>;
 const cadParts = (g: THREE.BufferGeometry[]): ModelParts => ({ solids: g, wires: [], crease: CAD_CREASE });
 
-/** CAD slots drawn in place; `moving` ones are drawn (and moved) by the setup's story (src/stories.ts). */
-const staticSlots = (built: ModelParts) => (built.cad ?? []).filter((slot) => !slot.moving);
+/** CAD slots drawn in place. */
+const staticSlots = (built: ModelParts) => built.cad ?? [];
 
 /** What to draw right away: the code-built model, with any CAD slots as their code stand-ins. */
 export function initialParts(robot: RobotSpec): ModelParts[] {

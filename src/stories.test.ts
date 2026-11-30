@@ -61,3 +61,76 @@ describe('ONCE', () => {
     expect([...new Set(hits.map((h) => h.replace(/ at .*/, '')))], hits.slice(0, 8).join('\n')).toEqual([]);
   });
 });
+
+describe('PUPPET and RODEO', () => {
+  // Room-frame footprint of a setup point (projects.json: position, rotation in degrees).
+  const roomOf = (id: string) => {
+    const r = (projects as Project[]).find((x) => x.id === id)!.robot!;
+    return new THREE.Matrix4().makeRotationY(THREE.MathUtils.degToRad(r.rotation ?? 0)).setPosition(...(r.position as [number, number, number]));
+  };
+  const inRect = (q: THREE.Vector3, [x0, z0, x1, z1]: number[], r: number) => q.x > x0 - r && q.x < x1 + r && q.z > z0 - r && q.z < z1 + r;
+  type Rig = { mats: THREE.Matrix4[] };
+  /** Joint origins and the tool point of a rig, in its setup's frame. */
+  const joints = (rig: Rig, base: THREE.Object3D, tool: THREE.Vector3) => [
+    ...rig.mats.slice(1).map((m) => new THREE.Vector3().setFromMatrixPosition(m).applyMatrix4(base.matrix)),
+    tool.clone().applyMatrix4(rig.mats[rig.mats.length - 1]).applyMatrix4(base.matrix),
+  ];
+
+  it('TIAGo and the Panther never drive into furniture or each other; arms stay out of tables and boards', async () => {
+    const { PUPPET } = await import('./models');
+    const build = async (id: string) => (await buildStory((projects as Project[]).find((x) => x.id === id)!.robot!, {}))!;
+    const puppet = await build('puppet');
+    const rodeo = await build('rodeo');
+    const P = puppet.root.userData.puppet as { base: THREE.Object3D; rig: Rig; tool: THREE.Vector3 };
+    const R = rodeo.root.userData.rodeo as { robot: THREE.Object3D; rig: Rig; tool: THREE.Vector3 };
+    const TIAGO_R = 0.28; // base radius with a margin
+    const table = [-0.6, PUPPET.tableZ - 0.3, 0.6, PUPPET.tableZ + 0.3];
+    const shelf = [PUPPET.shelf.x - 0.2, PUPPET.shelf.z - 0.4, PUPPET.shelf.x + 0.2, PUPPET.shelf.z + 0.4];
+    // RODEO station: desk, charger stand, chair (as rodeoStation() in src/models.ts).
+    const desk = [-0.8, -0.45, 0.8, 0.4];
+    const charger = [-1.5, -0.45, -1.1, -0.18];
+    const chair = new THREE.Vector3(0, 0, 0.72);
+    const [hl, hw] = [0.41, 0.43]; // Panther 2: half length and width, wheels included
+    const toPuppet = roomOf('puppet').invert().multiply(roomOf('rodeo')); // RODEO frame -> PUPPET frame
+    for (let t = 0; t < STORY_PERIOD; t += 0.05) {
+      const at = `${t.toFixed(2)} s`;
+      puppet.update(t);
+      rodeo.update(t);
+      const tiago = P.base.position;
+      expect(inRect(tiago, table, TIAGO_R), `TIAGo in the table at ${at}`).toBe(false);
+      expect(inRect(tiago, shelf, TIAGO_R), `TIAGo in the shelf at ${at}`).toBe(false);
+      for (const q of joints(P.rig, P.base, P.tool)) {
+        if (inRect(q, table, 0.02)) expect(q.y, `TIAGo's arm in the table at ${at}`).toBeGreaterThan(PUPPET.top);
+        if (inRect(q, shelf, 0)) for (const b of PUPPET.boards) expect(Math.abs(q.y - (b + 0.01)) > 0.02, `TIAGo's arm in a board at ${at}`).toBe(true);
+      }
+      // The Panther's corners and edge midpoints, in the station frame.
+      const m = R.robot.matrix;
+      const rim = [[-hl, -hw], [hl, -hw], [hl, hw], [-hl, hw], [0, -hw], [0, hw], [-hl, 0], [hl, 0]].map(([x, z]) => new THREE.Vector3(x, 0, z).applyMatrix4(m));
+      for (const q of rim) {
+        expect(inRect(q, desk, 0) || inRect(q, charger, 0), `Panther in the desk or charger at ${at}`).toBe(false);
+        expect(q.distanceTo(chair) > 0.33, `Panther in the chair at ${at}`).toBe(true);
+        expect(q.clone().applyMatrix4(toPuppet).distanceTo(tiago) > TIAGO_R, `Panther meets TIAGo at ${at}`).toBe(true);
+      }
+      for (const q of joints(R.rig, R.robot, R.tool)) expect(q.y, `ViperX through the floor at ${at}`).toBeGreaterThan(0.02);
+    }
+  });
+});
+
+describe('ALFRED', () => {
+  it('the projector reaches over the image while projecting; the arm stays off the desk and the camera pole', async () => {
+    const { ALFRED } = await import('./models');
+    const story = (await buildStory((projects as Project[]).find((x) => x.id === 'alfred')!.robot!, {}))!;
+    const A = story.root.userData.alfred as { rig: { mats: THREE.Matrix4[] }; lens: () => THREE.Vector3; period: number };
+    for (let t = 0; t < A.period; t += 0.05) {
+      story.update(t);
+      const at = `${t.toFixed(2)} s`;
+      const lens = A.lens();
+      const pts = [...A.rig.mats.slice(1).map((m) => new THREE.Vector3().setFromMatrixPosition(m)), lens];
+      for (const q of pts) {
+        expect(q.y, `the arm in the desk at ${at}`).toBeGreaterThan(ALFRED.top + 0.01);
+        expect(Math.hypot(q.x + 0.02, q.z + 0.37) > 0.05, `the arm in the camera pole at ${at}`).toBe(true);
+      }
+      if (t > 6.4 && t < 13.2) expect(lens.y - ALFRED.paper.y, `the lens off its throw at ${at}`).toBeCloseTo(0.3, 2);
+    }
+  });
+});

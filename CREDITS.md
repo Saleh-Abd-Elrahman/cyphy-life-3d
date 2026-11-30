@@ -2,7 +2,7 @@
 
 Third-party models and data used on the site, with their licenses. Code-built models are listed at the end.
 
-## TIAGo (PUPPET): `scans/cad/tiago.glb`
+## TIAGo (PUPPET): `scans/cad/tiago/`
 
 Robot model derived from PAL Robotics' official TIAGo description packages:
 
@@ -14,12 +14,20 @@ Robot model derived from PAL Robotics' official TIAGo description packages:
 Copyright (c) PAL Robotics S.L. Licensed under the Apache License, Version 2.0; a copy is in
 [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt).
 
-Modifications: assembled from the URDF in PAL's "home" pose (torso lift 0.15 m, PAL parallel gripper),
-merged into one mesh, converted to glTF (Y-up, metres), materials removed, simplified with
-meshoptimizer from 124k to 31k triangles. Reproduce with `scripts/cad/tiago.py` then
-`scripts/cad/tiago.mjs`.
+Modifications: assembled from the URDF (PAL parallel gripper, fingers open, head level), split into
+nine rigid bodies (base, torso lift, arm links 1-7 with the gripper on the last) each in its own link
+frame, with the joint chain in `tiago.json` so the story can pose the torso and arm; loose parts under
+2 cm removed, converted to glTF, materials removed, simplified with meshoptimizer. Reproduce: run
+`scripts/cad/tiago.py SRC raw.glb` (it writes `SRC/tiago.urdf`), then
 
-## RODEO: `scans/cad/rodeo.glb`
+```
+python scripts/cad/links.py SRC/tiago.urdf tiago_description=...,pmb2_description=...,pal_gripper_description=...,pal_urdf_utils=... OUT tiago \
+  torso_lift_joint,arm_1_joint,arm_2_joint,arm_3_joint,arm_4_joint,arm_5_joint,arm_6_joint,arm_7_joint \
+  gripper_left_finger_joint=0.044,gripper_right_finger_joint=0.044
+node scripts/cad/simplify.mjs OUT/tiago-<i>.glb scans/cad/tiago/tiago-<i>.glb 0.3 0.002   # base (0): 0.12
+```
+
+## RODEO: `scans/cad/rodeo/`
 
 Husarion Panther 2 base (WH02 mecanum wheels) with a Trossen ViperX 300S arm and gripper, the hardware
 named in the RODEO pre-print (arXiv 2603.06058).
@@ -31,24 +39,37 @@ named in the RODEO pre-print (arXiv 2603.06058).
   0bb2b0e6, https://github.com/Interbotix/interbotix_ros_manipulators. Copyright (c) 2023, Trossen
   Robotics. BSD 3-Clause ([LICENSES/BSD-3-Clause-Trossen-Robotics.txt](LICENSES/BSD-3-Clause-Trossen-Robotics.txt)).
 
-Modifications: arm in its folded "sleep" pose on the base's top rails, merged, loose parts under 2 cm
-removed, converted to glTF (Y-up, metres), materials removed, simplified with meshoptimizer
-(`scripts/cad/assemble_urdf.py`, `scripts/cad/simplify.mjs`). The lab's own black top frame and E-stop
-are not in the official model.
+Modifications: the base as one mesh (`panther-0.glb`, wheels included) and the arm split into seven
+rigid bodies with its joint chain (`vx300s.json`, gripper fingers open), so the story can drive the base
+and pose the arm; loose parts under 2 cm removed, converted to glTF, materials removed, simplified with
+meshoptimizer (`scripts/cad/links.py`, `scripts/cad/simplify.mjs`; xacro mappings for the base:
+`use_sim:=false wheel_type:=WH02`). The arm is mounted on the deck 0.2 m forward of centre (in
+`src/stories.ts`). The lab's own black top frame and E-stop are not in the official model.
 
-## ALFRED arm: `scans/cad/alfred-arm.glb`
+```
+python scripts/cad/links.py panther.urdf husarion_ugv_description=... OUT panther none
+python scripts/cad/links.py vx300s.urdf interbotix_xsarm_descriptions=... OUT vx300s \
+  waist,shoulder,elbow,forearm_roll,wrist_angle,wrist_rotate left_finger=0.037,right_finger=-0.037
+```
+
+## ALFRED arm: `scans/cad/alfred/`
 
 Trossen WidowX 250 6DOF (`wx250s`), named in the AIfred README. Same source, commit and BSD 3-Clause
-license as the ViperX above. Posed with the tool 0.40 m up and 0.28 m out, pointing down (shoulder 0.05,
-elbow -0.9, wrist_angle 2.1 rad), then processed as above:
+license as the ViperX above. Gripper bar and fingers left out (`show_gripper_bar:=false
+show_gripper_fingers:=false`): on ALFRED a printed bracket holding the Kodak mini projector takes the
+gripper's place. Split into seven rigid bodies with the joint chain in `wx250s.json`, so the story can pose
+the arm joint by joint; loose parts under 2 cm removed, converted to glTF, materials removed, simplified
+with meshoptimizer:
 
 ```
-python scripts/cad/assemble_urdf.py raw.glb "${URDF}:interbotix_xsarm_descriptions=${PKG}:shoulder=0.05,elbow=-0.9,wrist_angle=2.1,left_finger=0.03,right_finger=-0.03:0,0,0"
-node scripts/cad/simplify.mjs raw.glb scans/cad/alfred-arm.glb
+xacro interbotix_xsarm_descriptions/urdf/wx250s.urdf.xacro show_gripper_bar:=false show_gripper_fingers:=false > wx250s.urdf
+python scripts/cad/links.py wx250s.urdf interbotix_xsarm_descriptions=... OUT wx250s \
+  waist,shoulder,elbow,forearm_roll,wrist_angle,wrist_rotate
+node scripts/cad/simplify.mjs OUT/wx250s-<i>.glb scans/cad/alfred/wx250s-<i>.glb 0.3 0.002
 ```
 
-(In zsh, write `${PKG}` with braces: `$PKG:shoulder` is read as a `:s` substitution.) The desk, monitor
-and the Kodak mini projector at the arm's tool are code-built (`src/models.ts`).
+The desk, the bracket, the Kodak mini projector and the overhead camera are code-built (`src/models.ts`,
+`src/stories.ts`).
 
 ## Project content and images
 

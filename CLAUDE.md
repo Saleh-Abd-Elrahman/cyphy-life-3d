@@ -34,7 +34,17 @@ on a screen in the lab. Solo repo.
   stops it; no sway with reduced motion.
 - **Stories** (`src/stories.ts`): an 8 s loop on every setup, from its card/paper/video; GAME and BOTZO
   are neutral loops until they have content. ONCE is a ~22 s loop (`Story.period`): the arm (IK each
-  frame) opens the microwave, cooks the tray 5 s and puts it back; a test checks it never clips. Moving CAD is a `moving` CadSlot the story drives.
+  frame) opens the microwave, cooks the tray 5 s and puts it back; a test checks it never clips (milan-website
+  copies ONCE from here: don't change it). Robots the stories move are official URDFs split per rigid body
+  (`scripts/cad/links.py` → `scans/cad/{tiago,rodeo,alfred}/` + chain JSON, FK `src/chain.ts`, IK `src/ik.ts`).
+  PUPPET and RODEO are ported from milan-website (joint poses solved offline); ALFRED is a 14 s loop with
+  IK each frame. Tests check PUPPET/RODEO/ALFRED never clip furniture (`src/stories.test.ts`).
+  - ALFRED (pre-print + README): the student writes and points; the overhead camera captures it; the PC's AI
+    makes hints; the WidowX projects them on the sheet beside the writing, following the tracked puck;
+    turning the puck pages, lifting it switches mode; the student finishes on paper.
+  - DJESTHESIA (project page + code): mixer and decks; the music's spectrum colours a fluid projected on
+    the table, kicks splash it; a mocap-gloved hand pushes it; two hands draw an EQ curve in the air that
+    reshapes the sound.
   Reduced motion holds each story's key frame (the icons show it too). Scan lines draw over the truss.
 - **Focus:** selecting a project (or its pill in the index under the intro) eases the camera in on
   everywhere its story goes; closing eases out; idle mode stays on the whole room.
@@ -76,5 +86,8 @@ on a screen in the lab. Solo repo.
 - 2026-11-30: ONCE story: microwave cook loop (hollow microwave facing the arm, door, dial, tray).
 - 2026-11-30: ALFRED reads at room view: arm turned to face the desk front, A3 page projected in front of
   it; the lit page and a light cone draw over the truss (which crosses that desk). Icons built model-first.
+- 2026-11-30: PUPPET/RODEO ported from milan-website (jointed TIAGo, Panther + ViperX; RODEO stows the can
+  on its deck since iTrash is at the far wall here); ALFRED rebuilt (jointed WidowX, overhead camera, full
+  story); DJESTHESIA rebuilt (fluid, gloves, EQ drawing). PUPPET's table moved back 5 cm (wrist clearance).
 - Open: several dimensions are estimates (ALFRED plate and projector tilt, DJ gear, OptiTrack truss height and camera count,
   GAME table, RODEO's top frame); hosting undecided; build warns over 500 kB (three.js).
