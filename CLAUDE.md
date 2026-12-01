@@ -102,6 +102,7 @@ on a screen in the lab. Solo repo.
 - 2026-12-01: PUPPET and GAME swapped places (GAME nudged to x -4.35, clear of RODEO's lane; tested);
   DJESTHESIA rebuilt from its video (six tables, z -0.4); BOTZO story (sim twin, trot along the shelf).
 - 2026-12-01: PUPPET moved inside the OptiTrack tape ([-2.5, 0, -5.45]); DJESTHESIA cut to 2 × 2 tables,
-  turned so the DJ edge faces the camera, at [-1.45, 0, -1.0] (decks clear of the truss at room view).
+  turned so the DJ edge faces the camera, at [-1.85, 0, -1.0] (inside the tape; decks clear of the truss at room view).
+  Its projection is depth-tested (`over` pieces), so decks, hands, dome and panel draw over the light.
 - Open: several dimensions are estimates (ALFRED plate and projector tilt, DJ gear, DJ table size and projector mount, OptiTrack truss height and camera count,
   GAME table, RODEO's top frame); hosting undecided; build warns over 500 kB (three.js).

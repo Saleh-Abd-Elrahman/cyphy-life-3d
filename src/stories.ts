@@ -31,9 +31,10 @@ const LIGHT = 0xffe08a; // lit things: the microwave's light, the projected page
 /**
  * Geometry drawn in `node`'s frame. `color` fixes its line colour (not highlighted with the machine);
  * `fill` fills its faces; `thin` halves its silhouette; `weight` scales its line width (marks that must
- * read from the whole-room view); `onTop` draws it over everything (light, e.g. a scan seen through the truss).
+ * read from the whole-room view); `onTop` draws it over everything (light, e.g. a scan seen through the truss);
+ * `over` draws its lines after projected light on the same surface but still behind anything in front of it.
  */
-type Piece = { node: THREE.Object3D; parts: ModelParts; color?: number; fill?: number; crease?: number; thin?: boolean; weight?: number; onTop?: boolean };
+type Piece = { node: THREE.Object3D; parts: ModelParts; color?: number; fill?: number; crease?: number; thin?: boolean; weight?: number; onTop?: boolean; over?: boolean };
 type Opts = Omit<Piece, 'node' | 'parts'>;
 /** `period`: the loop's length in seconds when not STORY_PERIOD. */
 export type Story = { root: THREE.Group; pieces: Piece[]; key: number; period?: number; update(t: number): void };
@@ -640,20 +641,22 @@ function djStory(): Story {
   const cx = (x0 + x1) / 2;
   const cz = (z0 + z1) / 2;
   const BEAT = 0.5;
-  const ON: Opts = { ...SIGN, onTop: true };
-  // The projected area and the light from the lens overhead (over the truss, like the other projections).
+  // The projection lies on the table top: depth-tested, so the decks, hands, dome and panel edge in front of it
+  // hide it; drawn after the solids (transparent, renderOrder) so it tints the table, not what stands on it.
+  const ON: Opts = { ...SIGN, over: true };
+  // The projected area and the light from the lens overhead.
   const corners = [V(x0, y, z0), V(x1, y, z0), V(x1, y, z1), V(x0, y, z1)];
   add(root, lines([...corners.flatMap((c, i) => [...c.toArray(), ...corners[(i + 1) % 4].toArray()]), ...corners.flatMap((c) => dashed(lens, c, 0.06, 0.06))]), { ...ON, weight: 1.2 });
   // The fluid: soft blobs that drift over the whole top, swell on each kick and take the spectrum's colours.
   const blobs = Array.from({ length: 18 }, (_, i) => {
-    const m = new THREE.Mesh(new THREE.CircleGeometry(1, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: BANDS[i % 3], transparent: true, opacity: 0.6, depthWrite: false, depthTest: false }));
+    const m = new THREE.Mesh(new THREE.CircleGeometry(1, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: BANDS[i % 3], transparent: true, opacity: 0.6, depthWrite: false }));
     m.renderOrder = 9;
     root.add(m);
     return m;
   });
   const splashes = [0, 1].map(() => add(root, lines(dashedArc(0, 0, 0, 1, 0, 2 * Math.PI)), { ...ON, weight: 1.6 }));
   // The dark panel beside the decks (projected), where the drawn EQ curve shows.
-  const dark = new THREE.Mesh(new THREE.PlaneGeometry(2 * pw, 2 * pd).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: INK, transparent: true, opacity: 0.55, depthWrite: false, depthTest: false }));
+  const dark = new THREE.Mesh(new THREE.PlaneGeometry(2 * pw, 2 * pd).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: INK, transparent: true, opacity: 0.55, depthWrite: false }));
   dark.position.set(px, y, pz);
   dark.renderOrder = 10;
   root.add(dark);
@@ -673,14 +676,14 @@ function djStory(): Story {
   const BASE_H = top + 0.28;
   const curveH = (i: number) => BASE_H + 0.08 * shape(i);
   const dots = Array.from({ length: N }, (_, i) => {
-    const d = add(root, ball(0.012), { fill: LIGHT, color: INK, onTop: true });
+    const d = add(root, ball(0.012), { fill: LIGHT, color: INK });
     d.position.set(curveX(i), curveH(i), pz);
     return d;
   });
   const flat = add(root, lines(dashed(V(curveX(0), BASE_H, pz), V(curveX(N - 1), BASE_H, pz), 0.02, 0.02)), ON); // the flat EQ it reshapes
   const seg = (f: (i: number) => number[]) => Array.from({ length: N - 1 }, (_, i) => [...f(i), ...f(i + 1)]).flat();
   const curve = add(root, lines(seg((i) => [curveX(i), curveH(i), pz])), { ...ON, weight: 1.8 });
-  const shown = add(root, lines(seg((i) => [curveX(i), y + 0.001, pz - pd * 0.6 * shape(i)])), { color: LIGHT, onTop: true, weight: 1.8 }); // on the panel
+  const shown = add(root, lines(seg((i) => [curveX(i), y + 0.001, pz - pd * 0.6 * shape(i)])), { color: LIGHT, over: true, weight: 1.8 }); // on the panel
   const armAt = V(-0.45, top + 0.55, 0.62); // the left hand held in here arms the drawing
   const B = 0.07;
   const cube = [-1, 1].flatMap((a) => [-1, 1].flatMap((b) => [-1, 1].map((c) => V(a * B, b * B, c * B).add(armAt))));
@@ -729,7 +732,7 @@ function djStory(): Story {
     const pushing = time > 2.2 && time < 4.4;
     blobs.forEach((b, i) => {
       const a = i * 2.4 + time * 0.3;
-      let bx0 = cx + (x1 - x0) * 0.36 * Math.sin(a + i);
+      let bx0 = cx + (x1 - x0) * 0.32 * Math.sin(a + i);
       let bz0 = cz + (z1 - z0) * 0.3 * Math.cos(a * 1.3 + i * 0.7);
       if (pushing && i < 5) {
         hand.fromArray(rightAt(Math.max(2.2, time - 0.12 * (i + 1))));
@@ -1194,6 +1197,10 @@ export function drawStory(story: Story, style: Style, robot: Robot) {
     }
     if (p.onTop) {
       Object.assign(d.lines.material, { depthTest: false, transparent: true }); // transparent: drawn after the truss
+      d.lines.renderOrder = 11;
+    }
+    if (p.over) {
+      d.lines.material.transparent = true; // sorted after the projection (renderOrder 9-10), depth-tested
       d.lines.renderOrder = 11;
     }
     if (p.fill !== undefined) (d.faces.material as THREE.MeshBasicMaterial).color.set(p.fill);
