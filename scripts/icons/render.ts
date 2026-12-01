@@ -32,7 +32,7 @@ const MARGIN = 0.04; // empty border, as a fraction of the drawing
 const DEPTH_EPS = 0.004; // metres a line may sit behind the surface and still count as visible
 const ISO_AZIMUTH = Math.PI / 4;
 const ISO_POLAR = Math.acos(1 / Math.sqrt(3));
-export const PNG_WIDTHS = [1024, 2048];
+export const PNG_WIDTHS = [128, 1024, 2048]; // 128: the phone strip's chips
 
 type Seg = [THREE.Vector3, THREE.Vector3];
 

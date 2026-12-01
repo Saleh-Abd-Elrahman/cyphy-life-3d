@@ -26,6 +26,11 @@ const viewLink = $<HTMLAnchorElement>('#view-link');
 const list = $('#list');
 const intro = $('#intro');
 const card = $('#card');
+/** Phone layout (see the phone media query in index.html): chip strip, bottom sheet, portrait framing. */
+const phone = matchMedia('(max-width: 600px), (pointer: coarse) and (max-height: 500px)');
+// Chip thumbnails: icons/<id>-<model>-128.png (npm run icons).
+const chipIcons = import.meta.glob<string>('../icons/*-128.png', { eager: true, query: '?url', import: 'default' });
+const chipIcon = (id: string) => Object.entries(chipIcons).find(([path]) => path.split('/').pop()!.startsWith(`${id}-`))?.[1];
 
 // Plain list: always in the page. Visually hidden in the 3D view, where screen readers still get it.
 for (const p of projects) {
@@ -175,6 +180,7 @@ function init3D(renderer: THREE.WebGLRenderer) {
       const media = content.querySelector('.project-media');
       $('#card-media').replaceChildren(...(media ? [media] : []));
       $('#card-body').replaceChildren(content);
+      $('#side').scrollTop = 0;
       if (opts.focus) $('#card-title').focus();
     } else if (opts.focus && previous) {
       (targets.get(previous.id) ?? indexLinks.get(previous.id))?.focus();
@@ -182,26 +188,38 @@ function init3D(renderer: THREE.WebGLRenderer) {
     const q = new URLSearchParams(location.search);
     if (p) q.set('project', p.id);
     else q.delete('project');
+    for (const [id, a] of stripLinks) {
+      a.toggleAttribute('aria-current', id === p?.id);
+      if (id === p?.id && phone.matches) {
+        const strip = $('#strip');
+        strip.scrollTo({ left: a.offsetLeft - (strip.clientWidth - a.offsetWidth) / 2, behavior: reducedMotion.matches ? 'auto' : 'smooth' });
+      }
+    }
     history.replaceState(null, '', `${location.pathname}${q.size ? `?${q}` : ''}`);
     focusOn(p);
     refresh();
   }
 
-  // Project index under the intro: a pill per project.
+  // Project index under the intro (a pill per project) and, on phones, the strip (a chip per project).
   const indexLinks = new Map<string, HTMLAnchorElement>();
+  const stripLinks = new Map<string, HTMLAnchorElement>();
   for (const p of projects) {
-    const a = document.createElement('a');
-    a.href = `?project=${p.id}`;
-    a.textContent = shortName(p);
-    a.addEventListener('click', (e) => {
-      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // let new-tab clicks through
-      e.preventDefault();
-      select(p, { focus: true });
-    });
-    const li = document.createElement('li');
-    li.append(a);
-    $('#project-index ul').append(li);
-    indexLinks.set(p.id, a);
+    for (const [links, list, icon] of [[indexLinks, '#project-index ul', false], [stripLinks, '#strip ul', true]] as const) {
+      const a = document.createElement('a');
+      a.href = `?project=${p.id}`;
+      const src = icon && chipIcon(p.id);
+      if (src) a.append(Object.assign(document.createElement('img'), { src, alt: '', loading: 'lazy' }));
+      a.append(shortName(p));
+      a.addEventListener('click', (e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // let new-tab clicks through
+        e.preventDefault();
+        select(p, { focus: !icon }); // the strip keeps focus, so the next chip is one swipe away
+      });
+      const li = document.createElement('li');
+      li.append(a);
+      $(list).append(li);
+      links.set(p.id, a);
+    }
   }
   card.querySelector('.close')!.addEventListener('click', (e) => select(null, { focus: (e as MouseEvent).detail === 0 }));
   window.addEventListener('keydown', (e) => {
@@ -291,7 +309,8 @@ function init3D(renderer: THREE.WebGLRenderer) {
     controls.target.copy(home); // fit the whole room, wherever the view is focused
     let halfW = 0;
     let halfH = 0;
-    for (const a of [ISO_AZIMUTH - TURN, ISO_AZIMUTH, ISO_AZIMUTH + TURN]) {
+    // Phones fit the default angle only (a bigger room; the corners may clip while turning).
+    for (const a of phone.matches ? [ISO_AZIMUTH] : [ISO_AZIMUTH - TURN, ISO_AZIMUTH, ISO_AZIMUTH + TURN]) {
       setAzimuth(a);
       for (const c of corners) {
         const v = c.clone().applyMatrix4(camera.matrixWorldInverse);
@@ -306,6 +325,7 @@ function init3D(renderer: THREE.WebGLRenderer) {
     camera.updateProjectionMatrix();
   };
   new ResizeObserver(resize).observe(stage);
+  phone.addEventListener('change', resize);
   resize();
 
   // Pointer: hover highlights a robot, a click (not a drag) selects it, a click elsewhere closes the card.

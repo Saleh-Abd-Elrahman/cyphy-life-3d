@@ -13,7 +13,7 @@ angle and each object's orientation in the lab.
 | `djesthesia-dj-booth` | DJESTHESIA | DJ table with decks, mixer and overhead projector |
 | `game-table` | GAME | Projection table with tracked pucks, projector and motion-capture cameras |
 
-Each comes as `.svg` (vector, 1024 units wide) and as transparent PNGs `-1024.png` and `-2048.png`
+Each comes as `.svg` (vector, 1024 units wide) and as transparent PNGs `-128.png` (the phone strip), `-1024.png` and `-2048.png`
 (width in pixels), rasterised from the SVG.
 
 ## Regenerating

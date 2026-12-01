@@ -53,6 +53,11 @@ on a screen in the lab. Solo repo.
   Reduced motion holds each story's key frame (the icons show it too). Scan lines draw over the truss.
 - **Focus:** selecting a project (or its pill in the index under the intro) eases the camera in on
   everywhere its story goes; closing eases out; the idle tour uses the same focus.
+- **Phone mode** (`max-width: 600px`, or a coarse pointer with height <= 500 px): one query in index.html and
+  `phone` in src/main.ts. No page scroll: scene on top (fit to the default angle only), the intro or the card as a
+  bottom sheet under it, a swipeable strip of chips (icon `icons/*-128.png` + name) at the bottom that selects like
+  a click; the in-scene tap targets and the pill index are hidden. Landscape: scene left, sheet and strip right.
+  Desktop must stay pixel-identical: compare before/after screenshots after layout changes.
 - **Fallback:** a plain list (`?list=1`, no WebGL, and always present for screen readers).
 - **Privacy:** the scan is never shipped or committed: `scans/raw/` and `scans/lab.glb` are gitignored
   and the overlay code is dev-only. The published page has no camera imagery.
@@ -106,5 +111,6 @@ on a screen in the lab. Solo repo.
   Its projection is depth-tested (`over` pieces), so decks, hands, dome and panel draw over the light.
 - 2026-12-01: ONCE in the back-left corner ([-6.15, 0, -7.69], rotation 0): the back wall's other end from the
   iTrash project, beside the cube shelves, desk back flush to the wall, facing the room; its black board removed.
+- 2026-12-01: phone mode (chip strip, bottom sheet, portrait framing); desktop unchanged (pixel diff).
 - Open: several dimensions are estimates (ALFRED plate and projector tilt, DJ gear, DJ table size and projector mount, OptiTrack truss height and camera count,
   GAME table, RODEO's top frame); hosting undecided; build warns over 500 kB (three.js).
