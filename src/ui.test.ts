@@ -31,23 +31,25 @@ describe('formatPoint', () => {
 describe('createIdle', () => {
   afterEach(() => vi.useRealTimers());
 
-  it('starts after the timeout, cycles projects, and stops on input', () => {
+  it('starts after the timeout, shows each project for its dwell, zooms out between, and stops on input', () => {
     vi.useFakeTimers();
     const log: string[] = [];
     const idle = createIdle({
       timeoutMs: 1000,
-      cycleMs: 100,
+      dwellMs: (i) => (i + 1) * 100,
+      gapMs: 10,
       count: 2,
       onStart: () => log.push('start'),
       onShow: (i) => log.push(`show${i}`),
+      onGap: () => log.push('gap'),
       onStop: () => log.push('stop'),
     });
     vi.advanceTimersByTime(999);
     expect(log).toEqual([]);
     vi.advanceTimersByTime(1);
     expect(idle.isIdle()).toBe(true);
-    vi.advanceTimersByTime(200);
-    expect(log).toEqual(['start', 'show0', 'show1', 'show0']);
+    vi.advanceTimersByTime(100 + 10 + 200 + 10);
+    expect(log).toEqual(['start', 'show0', 'gap', 'show1', 'gap', 'show0']);
     idle.poke();
     vi.advanceTimersByTime(500);
     expect(idle.isIdle()).toBe(false);

@@ -30,8 +30,9 @@ on a screen in the lab. Solo repo.
   weight follows on-screen scale so detailed machines don't fill in on phones.
 - **Edit mode** (`E` or `?edit=1`): clicks print the hit point as `[x, y, z]`; in dev it overlays the
   processed scan for tracing.
-- **Idle mode** for the lab screen: after ~30 s without input, gentle sway and cycle the cards; any input
-  stops it; no sway with reduced motion.
+- **Idle mode** for the lab screen: after ~30 s without input, gentle sway and a tour: each project is
+  selected (same zoom as a click) for one story loop (min 8 s), then 2 s zoomed out, then the next; any
+  input stops it; no sway and jump cuts with reduced motion.
 - **Stories** (`src/stories.ts`): an 8 s loop on every setup, from its card/paper/video; GAME and BOTZO
   are neutral loops until they have content. ONCE is a ~22 s loop (`Story.period`): the arm (IK each
   frame) opens the microwave, cooks the tray 5 s and puts it back; a test checks it never clips (milan-website
@@ -47,7 +48,7 @@ on a screen in the lab. Solo repo.
     reshapes the sound.
   Reduced motion holds each story's key frame (the icons show it too). Scan lines draw over the truss.
 - **Focus:** selecting a project (or its pill in the index under the intro) eases the camera in on
-  everywhere its story goes; closing eases out; idle mode stays on the whole room.
+  everywhere its story goes; closing eases out; the idle tour uses the same focus.
 - **Fallback:** a plain list (`?list=1`, no WebGL, and always present for screen readers).
 - **Privacy:** the scan is never shipped or committed: `scans/raw/` and `scans/lab.glb` are gitignored
   and the overlay code is dev-only. The published page has no camera imagery.
@@ -92,5 +93,6 @@ on a screen in the lab. Solo repo.
 - 2026-11-30: floor iTrash (from the user's photos, 1.1 × 0.35 × 0.30–0.38 m, hood 0.52 m) between RODEO's desk
   and the cube shelving; RODEO (10 s loop) now strafes there and drops the can through the room-end opening
   (rim and sensor light up) instead of stowing it. Far-wall iTrash unchanged.
+- 2026-12-01: idle tour zooms in on each project like select-to-zoom, plays one story loop, zooms out.
 - Open: several dimensions are estimates (ALFRED plate and projector tilt, DJ gear, OptiTrack truss height and camera count,
   GAME table, RODEO's top frame); hosting undecided; build warns over 500 kB (three.js).

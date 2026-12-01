@@ -21,7 +21,9 @@ export type Project = {
 };
 
 export const IDLE_TIMEOUT_MS = 30_000;
-export const IDLE_CYCLE_MS = 6_000;
+/** Tour: at least this long on each project (longer stories play one full loop), then this long zooming out. */
+export const IDLE_DWELL_MS = 8_000;
+export const IDLE_GAP_MS = 2_000;
 /** What the view does when you let go after rotating: ease back to the isometric angle, or stay put. */
 export const RELEASE_DEFAULT: 'ease' | 'stay' = 'ease';
 const LINK_ORDER: LinkKind[] = ['page', 'publication', 'preprint', 'github', 'video'];
@@ -50,31 +52,37 @@ export function formatPoint(p: { x: number; y: number; z: number }): string {
   return `[${[p.x, p.y, p.z].map((n) => String(Math.round(n * 100) / 100 || 0)).join(', ')}]`;
 }
 
-/** After `timeoutMs` without poke(), calls onStart then onShow(0, 1, ...) every `cycleMs`; poke() stops it. */
+/**
+ * The tour: after `timeoutMs` without poke(), calls onStart, then for each project in turn onShow(i),
+ * `dwellMs(i)` later onGap() (zoom back out), `gapMs` later the next onShow; poke() stops it.
+ */
 export function createIdle(opts: {
   timeoutMs: number;
-  cycleMs: number;
+  dwellMs: (i: number) => number;
+  gapMs: number;
   count: number;
   onStart: () => void;
   onShow: (i: number) => void;
+  onGap: () => void;
   onStop: () => void;
 }) {
   let wait: ReturnType<typeof setTimeout> | undefined;
-  let cycle: ReturnType<typeof setInterval> | undefined;
   let idle = false;
-  let i = 0;
+  const show = (i: number) => {
+    opts.onShow(i);
+    wait = setTimeout(() => {
+      opts.onGap();
+      wait = setTimeout(() => show((i + 1) % opts.count), opts.gapMs);
+    }, opts.dwellMs(i));
+  };
   const start = () => {
     idle = true;
-    i = 0;
     opts.onStart();
-    if (opts.count === 0) return;
-    opts.onShow(i);
-    cycle = setInterval(() => opts.onShow((i = (i + 1) % opts.count)), opts.cycleMs);
+    if (opts.count > 0) show(0);
   };
   const poke = () => {
     clearTimeout(wait);
     if (idle) {
-      clearInterval(cycle);
       idle = false;
       opts.onStop();
     }

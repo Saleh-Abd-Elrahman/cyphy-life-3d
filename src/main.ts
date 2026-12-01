@@ -8,7 +8,7 @@ import { createTruss } from './truss';
 import { BLUE_STORIES, STORY_PERIOD, buildStory, drawStory, type Story } from './stories';
 import { CAD_FILES, createRobot, finalParts, initialParts, type Robot } from './robots';
 import {
-  IDLE_CYCLE_MS, IDLE_TIMEOUT_MS, createIdle, formatPoint, parseParams, projectContent, shortName, type Project,
+  IDLE_DWELL_MS, IDLE_GAP_MS, IDLE_TIMEOUT_MS, createIdle, formatPoint, parseParams, projectContent, shortName, type Project,
 } from './ui';
 
 // Isometric view: camera at the +x/+z corner looking down at 35.3°, no perspective.
@@ -156,6 +156,7 @@ function init3D(renderer: THREE.WebGLRenderer) {
         reach.union(new THREE.Box3().setFromObject(r.root));
       }
       r.root.userData.reach = reach;
+      r.root.userData.period = story.period ?? STORY_PERIOD; // the tour stays one loop
       story.update(storyTime(story));
       stories.push(story);
       place(); // the story's moving hardware counts for the marker
@@ -164,7 +165,7 @@ function init3D(renderer: THREE.WebGLRenderer) {
   }
 
   // Selecting a project swaps the intro text for its card and highlights its robot.
-  function select(p: Project | null, opts: { focus?: boolean; zoom?: boolean } = {}) {
+  function select(p: Project | null, opts: { focus?: boolean } = {}) {
     const previous = selected;
     selected = p;
     intro.hidden = !!p;
@@ -182,7 +183,7 @@ function init3D(renderer: THREE.WebGLRenderer) {
     if (p) q.set('project', p.id);
     else q.delete('project');
     history.replaceState(null, '', `${location.pathname}${q.size ? `?${q}` : ''}`);
-    focusOn(opts.zoom === false ? null : p);
+    focusOn(p);
     refresh();
   }
 
@@ -237,7 +238,7 @@ function init3D(renderer: THREE.WebGLRenderer) {
 
   // Focus: selecting a project eases the camera in until its whole setup (story included) fills the
   // stage; selecting another glides straight there; closing eases back to the whole room. With reduced
-  // motion the view jumps. Idle mode (the lab screen) keeps the whole room in view.
+  // motion the view jumps. The idle tour uses the same focus.
   const home = controls.target.clone();
   const view = { target: home.clone(), zoom: 1 };
   let focusing = false;
@@ -391,20 +392,29 @@ function init3D(renderer: THREE.WebGLRenderer) {
     select(projects.find((p) => p.id === id) ?? null);
   });
 
-  // Idle mode for the lab screen: gentle sway (unless reduced motion) and cycle through the projects.
+  // Idle mode for the lab screen: gentle sway (unless reduced motion) and a tour: zoom in on each project
+  // as a click does, stay for one full story loop (plus the ease in), zoom back out to the room, next.
   let swaying = false;
   let idleSelected = false;
   const idle = createIdle({
     timeoutMs: IDLE_TIMEOUT_MS,
-    cycleMs: IDLE_CYCLE_MS,
+    dwellMs: (i) => {
+      const period = robots.get(projects[i].id)?.root.userData.period as number | undefined;
+      return reducedMotion.matches || !period ? IDLE_DWELL_MS : Math.max(IDLE_DWELL_MS, period * 1000 + 1000);
+    },
+    gapMs: IDLE_GAP_MS,
     count: projects.length,
     onStart: () => {
       easing = false;
       swaying = !reducedMotion.matches;
     },
     onShow: (i) => {
-      select(projects[i], { zoom: false });
+      select(projects[i]);
       idleSelected = true;
+    },
+    onGap: () => {
+      select(null);
+      idleSelected = false;
     },
     onStop: () => {
       swaying = false;
