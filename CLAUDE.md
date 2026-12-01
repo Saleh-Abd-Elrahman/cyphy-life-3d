@@ -104,7 +104,7 @@ on a screen in the lab. Solo repo.
 - 2026-12-01: PUPPET moved inside the OptiTrack tape ([-2.5, 0, -5.45]); DJESTHESIA cut to 2 × 2 tables,
   turned so the DJ edge faces the camera, at [-1.85, 0, -1.0] (inside the tape; decks clear of the truss at room view).
   Its projection is depth-tested (`over` pieces), so decks, hands, dome and panel draw over the light.
-- 2026-12-01: ONCE moved to the back-left corner ([-6.8, 0, -7.1]): the back wall's other end from the iTrash
-  project, beside the cube shelves; microwave front still faces the default camera.
+- 2026-12-01: ONCE in the back-left corner ([-6.45, 0, -7.69], rotation 0): the back wall's other end from the
+  iTrash project, beside the cube shelves, desk back flush to the wall, facing the room; its black board removed.
 - Open: several dimensions are estimates (ALFRED plate and projector tilt, DJ gear, DJ table size and projector mount, OptiTrack truss height and camera count,
   GAME table, RODEO's top frame); hosting undecided; build warns over 500 kB (three.js).

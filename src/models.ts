@@ -723,8 +723,8 @@ export const ONCE = {
 /**
  * ONCE: accessible robot-assisted microwave cell, from lab photos. A sit-stand desk with a Kinova-style
  * arm on a black base plate, a black microwave, the grey accessible control box (big red STOP,
- * HOME/OPEN/START buttons, time knob), a tray in a taped spot, a joystick and mini PC, and a black board
- * at the left end with a depth camera on a short tripod. Sizes are estimates. Front +z.
+ * HOME/OPEN/START buttons, time knob), a tray in a taped spot, a joystick and mini PC, and a depth camera
+ * on a short tripod. Sizes are estimates. Front +z.
  */
 function onceSetup(): ModelParts {
   const s: THREE.BufferGeometry[] = [];
@@ -760,8 +760,7 @@ function onceSetup(): ModelParts {
   // Joystick and mini PC at the left, clear of the arm's sweep.
   s.push(box(0.07, 0.03, 0.09, -0.7, top, -0.15), cyl(0.008, 0.07, -0.7, top + 0.03, -0.15, 10), cyl(0.014, 0.02, -0.7, top + 0.1, -0.15, 12));
   s.push(box(0.12, 0.05, 0.12, -0.68, top, -0.32));
-  // Black board standing at the left end, with a depth camera on a short tripod on the desk.
-  s.push(box(0.03, 1.15, 0.5, -DW / 2 - 0.04, 0, -0.05), box(0.25, 0.03, 0.3, -DW / 2 - 0.04, 0, -0.05));
+  // A depth camera on a short tripod on the desk.
   const t = v(-0.7, top, 0.32);
   s.push(cyl(0.008, 0.28, t.x, top, t.z, 10), box(0.09, 0.025, 0.025, t.x, top + 0.28, t.z));
   for (let i = 0; i < 3; i++) {

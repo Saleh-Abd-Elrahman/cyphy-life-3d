@@ -254,11 +254,11 @@
     "blurb": "",
     "robot": {
       "position": [
-        -6.8,
+        -6.45,
         0,
-        -7.1
+        -7.69
       ],
-      "rotation": 90,
+      "rotation": 0,
       "shape": "once-setup"
     }
   }
