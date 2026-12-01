@@ -75,9 +75,9 @@ function init3D(renderer: THREE.WebGLRenderer) {
   const baseLinewidth = 1.1 * renderer.getPixelRatio();
   const style: Style = {
     paper: 0xffffff,
-    side: 0xe8eaed,
-    ink: 0x2a2c30,
-    tape: 0xa3a7ad,
+    side: 0xffffff,
+    ink: 0x333333, // cyphy.life's text colour; no greys
+    tape: 0x333333,
     linewidth: baseLinewidth,
   };
 

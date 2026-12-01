@@ -24,7 +24,7 @@ export const STORY_PERIOD = 8; // seconds per loop
 const BLUE = 0x1769d1; // the site's highlight blue (--blue): PUPPET's VR replica, BOTZO's simulation
 /** Stories drawn in blue: selected, these setups stay in ink so the blue stays distinct (src/main.ts). */
 export const BLUE_STORIES = new Set(['puppet-setup', 'botzo']);
-const INK = 0x2a2c30;
+const INK = 0x333333; // = style.ink
 const PAPER = 0xffffff;
 const LIGHT = 0xffe08a; // lit things: the microwave's light, the projected page
 
@@ -656,7 +656,7 @@ function djStory(): Story {
   });
   const splashes = [0, 1].map(() => add(root, lines(dashedArc(0, 0, 0, 1, 0, 2 * Math.PI)), { ...ON, weight: 1.6 }));
   // The dark panel beside the decks (projected), where the drawn EQ curve shows.
-  const dark = new THREE.Mesh(new THREE.PlaneGeometry(2 * pw, 2 * pd).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: INK, transparent: true, opacity: 0.55, depthWrite: false }));
+  const dark = new THREE.Mesh(new THREE.PlaneGeometry(2 * pw, 2 * pd).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: INK, transparent: true, depthWrite: false }));
   dark.position.set(px, y, pz);
   dark.renderOrder = 10;
   root.add(dark);

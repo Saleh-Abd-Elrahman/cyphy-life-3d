@@ -4,7 +4,10 @@ import { optitrackRig } from './models';
 
 // The OptiTrack truss hangs over everything, so while a machine is hovered or selected, the truss
 // pieces in front of it on screen fade away (a local cutaway) and come back when it's released.
+// It recedes: faint lines, and faces that only hide the truss's own hidden lines (depth only, drawn
+// after everything else), so the projects show through it.
 
+const OPACITY = 0.35; // the truss's line opacity when shown
 const CUT_MARGIN = 0.01; // screen-space margin around the machine (NDC units)
 
 export function createTruss(style: Style) {
@@ -12,10 +15,17 @@ export function createTruss(style: Style) {
   group.name = 'truss';
   const pieces = optitrackRig().map((p) => {
     const d = drawSolids(p.solids, style, true, p.wires);
-    d.lines.material.transparent = true;
-    if (d.hull) (d.hull.material as THREE.ShaderMaterial).transparent = true;
+    Object.assign(d.faces.material as THREE.Material, { transparent: true, colorWrite: false });
+    d.faces.renderOrder = 20;
+    Object.assign(d.lines.material, { transparent: true, opacity: OPACITY });
+    d.lines.renderOrder = 21;
+    if (d.hull) {
+      (d.hull.material as THREE.ShaderMaterial).transparent = true;
+      (d.hull.material as THREE.ShaderMaterial).uniforms.opacity.value = OPACITY;
+      d.hull.renderOrder = 21;
+    }
     group.add(d.group);
-    return { d, box: new THREE.Box3().setFromObject(d.group), opacity: 1 };
+    return { d, box: new THREE.Box3().setFromObject(d.group), opacity: OPACITY };
   });
 
   let focus: THREE.Box3 | null = null;
@@ -40,13 +50,12 @@ export function createTruss(style: Style) {
       const keep = focus && screenRect(focus, camera).expandByScalar(CUT_MARGIN);
       const k = 1 - Math.exp(-dt * 12);
       for (const p of pieces) {
-        const target = keep && keep.intersectsBox(screenRect(p.box, camera)) ? 0 : 1;
+        const target = keep && keep.intersectsBox(screenRect(p.box, camera)) ? 0 : OPACITY;
         if (p.opacity === target) continue;
         p.opacity = Math.abs(target - p.opacity) < 0.01 ? target : p.opacity + (target - p.opacity) * k;
         p.d.lines.material.opacity = p.opacity;
         if (p.d.hull) (p.d.hull.material as THREE.ShaderMaterial).uniforms.opacity.value = p.opacity;
-        p.d.faces.visible = p.opacity > 0.5;
-        p.d.group.visible = p.opacity > 0.01;
+                p.d.group.visible = p.opacity > 0.01;
       }
     },
   };

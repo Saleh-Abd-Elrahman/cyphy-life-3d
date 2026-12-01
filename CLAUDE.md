@@ -19,7 +19,8 @@ on a screen in the lab. Solo repo.
 - Checks: ESLint, `tsc --noEmit`, Vitest.
 
 ## Key decisions
-- One page only; the drawing is the site. Style (2026-11-24): grey page, white solids, thin dark lines,
+- One page only; the drawing is the site. Style (2026-12-01): black and white like cyphy.life (page and solids #fff, text and lines #333, its
+  exact colours; blue highlight kept: cyphy.life has a blue accent), the truss faint (35% lines, see-through),
   diorama slab, fixed isometric orthographic view that turns ±30° and eases back on release.
 - Our own take on the simonjeger.ch style: don't copy its artwork, illustrations or exact layout.
 - Machines are drawn at true size; small ones get padded invisible hit boxes, not enlarged models.
@@ -112,5 +113,6 @@ on a screen in the lab. Solo repo.
 - 2026-12-01: ONCE in the back-left corner ([-6.15, 0, -7.69], rotation 0): the back wall's other end from the
   iTrash project, beside the cube shelves, desk back flush to the wall, facing the room; its black board removed.
 - 2026-12-01: phone mode (chip strip, bottom sheet, portrait framing); desktop unchanged (pixel diff).
+- 2026-12-01: black and white (#fff/#333, from cyphy.life's CSS); truss at 35% and see-through. Icons rebuilt.
 - Open: several dimensions are estimates (ALFRED plate and projector tilt, DJ gear, DJ table size and projector mount, OptiTrack truss height and camera count,
   GAME table, RODEO's top frame); hosting undecided; build warns over 500 kB (three.js).

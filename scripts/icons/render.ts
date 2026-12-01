@@ -23,7 +23,7 @@ const NAMES: Record<string, string> = {
   djesthesia: 'dj-booth',
   game: 'table',
 };
-const INK = '#2a2c30';
+const INK = '#333333'; // = style.ink
 const VIEW_W = 1024; // SVG width in user units; PNGs scale from this
 const SUPER = 2; // depth/coverage are sampled at VIEW_W * SUPER
 const LINE = 1.3; // crease and wire width, in VIEW_W units

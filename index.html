@@ -6,10 +6,10 @@
     <title>CyPhy Life</title>
     <style>
       :root {
-        --bg: #c9ccd0;
-        --ink: #1d1e21;
-        --muted: #50545b;
-        --paper: #ffffff;
+        --bg: #fff; /* cyphy.life: white page, #333 text (its style.css), no greys */
+        --ink: #333;
+        --muted: #333;
+        --paper: #fff;
         --blue: #1769d1;
         --blue-bright: #0a9cf5;
         --radius: 10px;
@@ -23,7 +23,7 @@
 
       .chip { position: fixed; top: 12px; left: 12px; z-index: 3; padding: 10px 14px; min-height: 44px; box-sizing: border-box;
         background: var(--paper); color: var(--ink); border-radius: 8px; font-size: 0.85rem; text-decoration: none;
-        box-shadow: 0 1px 2px #0002; }
+        border: 1.5px solid var(--ink); }
       .chip:hover { color: var(--blue); }
 
       /* Scene beside the text on wide screens; scene above the text on phones. */
@@ -40,12 +40,12 @@
       #intro .hint { color: var(--ink); font-weight: 600; }
 
       #card { position: relative; background: var(--paper); border-radius: var(--radius); overflow: hidden;
-        box-shadow: 0 10px 40px #0002; max-width: 40rem; }
+        border: 1.5px solid var(--ink); max-width: 40rem; }
       #card .body { padding: 1.1em 1.4em 1.4em; }
-      #card .close { position: absolute; top: 8px; right: 8px; z-index: 1; width: 44px; height: 44px; border: 0; border-radius: 50%;
-        background: #ffffffd9; color: var(--ink); font-size: 1.4rem; cursor: pointer; }
+      #card .close { position: absolute; top: 8px; right: 8px; z-index: 1; width: 44px; height: 44px; border-radius: 50%;
+        background: var(--paper); color: var(--ink); border: 1.5px solid var(--ink); font-size: 1.4rem; cursor: pointer; }
       #card .close:hover { background: var(--paper); color: var(--blue); }
-      .project-media { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #e6e8ea; }
+      .project-media { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: var(--paper); }
       .project-date { margin: 0 0 0.2em; font-size: 0.8rem; letter-spacing: 0.08em; color: var(--muted); font-variant-numeric: tabular-nums; }
       .project-name { margin: 0 0 0.4em; font-weight: 800; text-transform: uppercase; letter-spacing: 0.02em; line-height: 1.2; padding-right: 44px; }
       .project-blurb { margin: 0; }
@@ -65,7 +65,7 @@
 
       #list { max-width: 44rem; margin: 0 auto; padding: 72px 16px 32px; }
       #list > ul { list-style: none; padding: 0; }
-      #list > ul > li { padding: 1.2em 0; border-top: 1px solid #0002; }
+      #list > ul > li { padding: 1.2em 0; border-top: 1px solid var(--ink); }
       #list .project-name { padding-right: 0; }
 
       @media (max-width: 800px) {
@@ -91,21 +91,20 @@
         .chip { top: max(8px, env(safe-area-inset-top)); left: 8px; padding: 8px 12px; min-height: 40px; font-size: 0.8rem; }
 
         #side:has(#card:not([hidden])) { padding: 0; background: var(--paper); border-radius: 16px 16px 0 0;
-          box-shadow: 0 -4px 20px #0002; }
-        #card { max-width: none; border-radius: 0; box-shadow: none; animation: sheet-up 0.25s ease-out; }
+          border-top: 1.5px solid var(--ink); }
+        #card { max-width: none; border-radius: 0; border: 0; animation: sheet-up 0.25s ease-out; }
         #card .project-media { max-height: 26dvh; }
         #card .body { padding: 0.9em 16px 1.2em; }
 
         #strip { grid-area: strip; display: block; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none;
-          background: var(--bg); border-top: 1px solid #0001; padding: 8px 12px max(8px, env(safe-area-inset-bottom)); }
+          background: var(--bg); border-top: 1.5px solid var(--ink); padding: 8px 12px max(8px, env(safe-area-inset-bottom)); }
         #strip::-webkit-scrollbar { display: none; }
         #strip ul { display: flex; gap: 8px; list-style: none; margin: 0; padding: 0; width: max-content; }
-        #strip a { display: block; width: 76px; padding: 6px 2px 5px; box-sizing: border-box; text-align: center;
-          background: var(--paper); border: 2px solid transparent; border-radius: 12px; scroll-snap-align: center;
-          color: var(--ink); text-decoration: none; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.02em; line-height: 1.2;
-          box-shadow: 0 1px 2px #0002; -webkit-tap-highlight-color: transparent; }
+        #strip a { display: block; width: 80px; padding: 6px 2px 5px; box-sizing: border-box; text-align: center;
+          background: var(--paper); border: 1.5px solid var(--ink); border-radius: 12px; scroll-snap-align: center;
+          color: var(--ink); text-decoration: none; font-size: 0.68rem; font-weight: 700; line-height: 1.2; -webkit-tap-highlight-color: transparent; }
         #strip img { display: block; width: 56px; height: 46px; margin: 0 auto 4px; object-fit: contain; }
-        #strip a[aria-current] { border-color: var(--blue-bright); color: var(--blue); }
+        #strip a[aria-current] { border-color: var(--blue-bright); box-shadow: inset 0 0 0 1px var(--blue-bright); color: var(--blue); }
       }
       /* Phone on its side: scene left, text and strip right. */
       @media (pointer: coarse) and (max-height: 500px) and (orientation: landscape) {
