@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>CyPhy Life</title>
-    <script>{ let t = 'light'; try { if (localStorage.getItem('theme') === 'dark') t = 'dark'; } catch {} document.documentElement.dataset.theme = t; }</script>
+    <script>{ let t = 'light'; try { if (localStorage.getItem('theme') === 'dark') t = 'dark'; } catch {} const r = document.documentElement; r.dataset.theme = t; r.classList.add('no-fade'); }</script>
     <style>
       :root {
         --bg: #fff; /* light (default): cyphy.life's white page, #333 text (its style.css), no greys */
@@ -29,9 +29,10 @@
         background: var(--paper); color: var(--ink); border-radius: 8px; font-size: 0.85rem; text-decoration: none;
         border: 1.5px solid var(--ink); font-family: inherit; line-height: inherit; cursor: pointer; }
       .chip:hover { color: var(--blue); }
-      /* Hover fades (0.15 s); off while the colour scheme switches, so the toggle stays instant. */
+      /* Hover fades (0.15 s) on the controls only; off until the page has its scheme and two frames have drawn
+         (no-fade, set by the head script) and while the scheme switches, so colours never fade between schemes. */
       .chip, .project-links a, #card .close, #strip a { transition: color 0.15s, border-color 0.15s, background-color 0.15s; }
-      .theme-switching * { transition: none !important; }
+      .no-fade *, .theme-switching * { transition: none !important; }
 
       /* Scene beside the text on wide screens; scene above the text on phones. */
       #app { display: grid; grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr); align-items: center;

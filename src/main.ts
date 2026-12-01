@@ -83,7 +83,10 @@ const theme = themeSync({
 theme.sync();
 // Again once the page has loaded and painted: the first load must be right without a focus change.
 addEventListener('load', theme.sync);
-requestAnimationFrame(() => requestAnimationFrame(theme.sync));
+requestAnimationFrame(() => requestAnimationFrame(() => {
+  theme.sync();
+  document.documentElement.classList.remove('no-fade'); // hover fades on, now the scheme is drawn
+}));
 themeToggle.addEventListener('click', theme.toggle);
 // The choice may change elsewhere: in the list view (Back then restores this page as it was) or another tab.
 for (const e of ['pageshow', 'popstate', 'hashchange', 'focus']) addEventListener(e, theme.sync);
