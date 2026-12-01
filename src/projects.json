@@ -254,9 +254,9 @@
     "blurb": "",
     "robot": {
       "position": [
-        0.0,
+        -6.8,
         0,
-        -3.2
+        -7.1
       ],
       "rotation": 90,
       "shape": "once-setup"
