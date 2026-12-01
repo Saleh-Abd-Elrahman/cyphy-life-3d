@@ -28,9 +28,9 @@
     },
     "robot": {
       "position": [
-        -4.8,
+        -1.75,
         0,
-        -0.3
+        -6.3
       ],
       "shape": "puppet-setup"
     }
@@ -144,7 +144,7 @@
       "position": [
         -1.45,
         0,
-        -0.15
+        -0.4
       ],
       "rotation": 270,
       "shape": "dj-booth"
@@ -207,9 +207,9 @@
     },
     "robot": {
       "position": [
-        -1.75,
+        -4.35,
         0,
-        -6.3
+        -0.3
       ],
       "shape": "game-table"
     }

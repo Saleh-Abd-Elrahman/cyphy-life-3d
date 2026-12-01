@@ -76,7 +76,7 @@ describe('PUPPET and RODEO', () => {
     tool.clone().applyMatrix4(rig.mats[rig.mats.length - 1]).applyMatrix4(base.matrix),
   ];
 
-  it('TIAGo and the Panther never drive into furniture, the floor iTrash or each other; arms stay out of tables, boards and the bin', async () => {
+  it('TIAGo and the Panther never drive into furniture or GAME\'s table, the floor iTrash or each other; arms stay out of tables, boards and the bin', async () => {
     const { PUPPET, RODEO } = await import('./models');
     const build = async (id: string) => (await buildStory((projects as Project[]).find((x) => x.id === id)!.robot!, {}))!;
     const puppet = await build('puppet');
@@ -95,6 +95,8 @@ describe('PUPPET and RODEO', () => {
     const binCorners = [[bin[0], bin[1]], [bin[2], bin[1]], [bin[2], bin[3]], [bin[0], bin[3]]].map(([x, z]) => new THREE.Vector3(x, 0, z));
     const [hl, hw] = [0.41, 0.43]; // Panther 2: half length and width, wheels included
     const toPuppet = roomOf('puppet').invert().multiply(roomOf('rodeo')); // RODEO frame -> PUPPET frame
+    const toGame = roomOf('game').invert().multiply(roomOf('rodeo')); // RODEO frame -> GAME frame
+    const gameTable = [-0.7, -0.4, 0.7, 0.4]; // as gameTable() in src/models.ts
     for (let t = 0; t < Math.max(STORY_PERIOD, R.period); t += 0.05) {
       const at = `${t.toFixed(2)} s`;
       puppet.update(t);
@@ -113,6 +115,7 @@ describe('PUPPET and RODEO', () => {
         expect(inRect(q, desk, 0) || inRect(q, charger, 0) || inRect(q, bin, 0.02), `Panther in the desk, charger or bin at ${at}`).toBe(false);
         expect(q.distanceTo(chair) > 0.33, `Panther in the chair at ${at}`).toBe(true);
         expect(q.clone().applyMatrix4(toPuppet).distanceTo(tiago) > TIAGO_R, `Panther meets TIAGo at ${at}`).toBe(true);
+        expect(inRect(q.clone().applyMatrix4(toGame), gameTable, 0.05), `Panther in GAME's table at ${at}`).toBe(false);
       }
       if (Math.abs(t - 5.6) < 1e-6) {
         const tip = joints(R.rig, R.robot, R.tool).at(-1)!;

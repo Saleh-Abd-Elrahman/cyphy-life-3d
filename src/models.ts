@@ -365,28 +365,35 @@ function itrash(): ModelParts {
 }
 
 /**
- * DJESTHESIA's frame (the DJ stands at +z): the mixer's centre, its EQ knob the DJ turns, the projected
- * fluid's area on the table (x0, z0, x1, z1) and the projector's lens.
+ * DJESTHESIA's frame (the DJ stands at +z, facing -z): six tables pushed together, three across and two
+ * deep (TW × TD each), the decks and mixer at the DJ's edge of the middle one, the fluid projected over
+ * the whole top in front of them. `knob`: the EQ knob the DJ turns; `panel`: the dark projected panel
+ * (centre, half sizes) that shows the EQ curve, at the DJ's right of the decks; `lens`: the projector's
+ * lens, hung from the truss beam overhead (its mount isn't in the video: an estimate).
  */
+const [TW, TD] = [1.6, 0.75];
 export const DJ = {
   top: 0.74,
-  mixer: v(0.45, 0.74, -0.2),
-  knob: v(0.38, 0.82, -0.31),
-  fluid: [-1.12, -0.33, -0.04, 0.33] as const,
-  lens: v(-0.58, 1.52, -0.5),
+  tables: [TW, TD] as const,
+  mixer: v(0, 0.74, 0.5),
+  knob: v(-0.035, 0.82, 0.39),
+  fluid: [-1.5 * TW + 0.05, -TD + 0.05, 1.5 * TW - 0.05, TD - 0.05] as const,
+  panel: [0.72, 0.42, 0.13, 0.075] as const,
+  dome: v(-0.62, 0.74, 0.5),
+  lens: v(-0.9, 2.2, 0),
 };
 
 /**
- * DJESTHESIA (SIGGRAPH 2025 Real-Time Live!), from the project page and photos: a long table of two
- * segments; a four-channel mixer between two decks at the back edge, right of centre; the rest of the
- * table is the projection area for the fluid visuals. Short-throw projector on a pole behind the table
- * (the mount isn't stated; an estimate). The DJ's mocap gloves and the visuals are in the story.
+ * DJESTHESIA (SIGGRAPH 2025 Real-Time Live!), laid out as in its project video: six white tables in a
+ * 3 × 2 block; two decks and a four-channel mixer at the DJ's edge of the middle front table; everything
+ * else is projection surface for the fluid, which the story draws. A white tangible dome with markers
+ * stands beside the decks. Table size is estimated from the decks. The projector hangs from the truss.
  */
 function djBooth(): ModelParts {
   const s: THREE.BufferGeometry[] = [];
   const w: number[] = [];
-  const { top, mixer, lens } = DJ;
-  s.push(...table(1.2, 0.75, top, -0.6), ...table(1.2, 0.75, top, 0.6));
+  const { top, mixer, lens, dome } = DJ;
+  for (const x of [-TW, 0, TW]) for (const z of [-TD / 2, TD / 2]) s.push(...table(TW - 0.01, TD - 0.01, top, x, z));
   const deck = (x: number) => {
     s.push(box(0.32, 0.07, 0.38, x, top, mixer.z));
     s.push(cyl(0.12, 0.012, x, top + 0.07, mixer.z + 0.05, 32)); // jog wheel
@@ -407,15 +414,21 @@ function djBooth(): ModelParts {
   }
   s.push(box(0.1, 0.004, 0.05, mixer.x, top + 0.08, mixer.z - 0.16)); // screen
   s.push(box(0.12, 0.004, 0.008, mixer.x, top + 0.08, mixer.z + 0.17)); // crossfader slot
-  // Short-throw projector on a pole behind the table, over the projection area.
-  const foot = v(lens.x, 0, lens.z - 0.1);
-  s.push(box(0.36, 0.03, 0.36, foot.x, 0, foot.z)); // base
-  s.push(rod(foot, v(foot.x, lens.y + 0.05, foot.z), 0.018));
-  s.push(box(0.38, 0.11, 0.26, lens.x, lens.y - 0.02, lens.z - 0.05)); // projector
-  s.push(axle(v(lens.x, lens.y - 0.025, lens.z + 0.08), v(0, -0.5, 1), 0.03, 0.02, 16)); // lens, angled down
-  // Cables off the back of the table.
-  for (const x of [mixer.x - 0.36, mixer.x, mixer.x + 0.36]) w.push(...wire([[x, top + 0.04, -0.39], [x * 0.9, top - 0.05, -0.45], [x * 0.7, 0, -0.55]]));
-  w.push(...wire([[lens.x + 0.1, lens.y, lens.z - 0.18], [foot.x + 0.03, 0.3, foot.z], [foot.x + 0.2, 0, foot.z]]));
+  // Cables in a loose bundle on the table in front of the set, and off the DJ's edge.
+  for (const x of [mixer.x - 0.36, mixer.x, mixer.x + 0.36]) {
+    w.push(...wire([[x, top + 0.03, mixer.z - 0.19], [x * 0.8 + 0.05, top + 0.004, mixer.z - 0.27], [0.3, top + 0.004, mixer.z - 0.24], [0.45, top + 0.004, TD - 0.02], [0.45, 0.3, TD + 0.02], [0.5, 0, TD + 0.05]]));
+  }
+  // The tangible dome: a white half-sphere with four marker posts.
+  s.push(new THREE.SphereGeometry(0.05, 18, 8, 0, 2 * Math.PI, 0, Math.PI / 2).translate(dome.x, top, dome.z));
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * 2 * Math.PI + 0.5;
+    const tip = v(dome.x + 0.045 * Math.cos(a), top + 0.07 + 0.012 * (i % 2), dome.z + 0.045 * Math.sin(a));
+    w.push(...wire([[dome.x + 0.03 * Math.cos(a), top + 0.035, dome.z + 0.03 * Math.sin(a)], tip.toArray()]));
+    s.push(ball(0.007, tip));
+  }
+  // Projector hung from the truss beam overhead, lens down; clamp up to the beam's bottom chord.
+  s.push(box(0.3, 0.12, 0.3, lens.x, lens.y + 0.01, lens.z), box(0.04, 0.12, 0.04, lens.x, lens.y + 0.13, lens.z));
+  s.push(cyl(0.035, 0.03, lens.x, lens.y - 0.02, lens.z, 18));
   return { solids: s, wires: w };
 }
 
@@ -634,25 +647,38 @@ function puppetSetup(): ModelParts {
 }
 
 /**
- * BOTZO: small quadruped robot dog, from lab photos: black 3D-printed box body with a chamfered face
- * and two crescent eyes, a hip servo at each corner driving a two-bar leg with a red rubber foot,
- * standing on a white display stand. Sizes estimated from its DS3225 servos (≈ 40 × 20 × 40 mm).
- * Front +z. Base (the stand's foot) on y = 0.
+ * BOTZO: small quadruped robot dog, from lab photos and its build video: black 3D-printed box body with a
+ * chamfered face and two round eyes, a hip servo at each corner driving a two-bar leg (thigh and shin)
+ * with a red rubber foot, parked on a white display stand. Sizes estimated from its DS3225 servos
+ * (≈ 40 × 20 × 40 mm). Front +z. Base (the stand's foot) on y = 0. The stand is drawn here; the dog,
+ * which walks off it, is the story's (botzoBody, botzoLink).
  */
 function botzo(): ModelParts {
+  const s: THREE.BufferGeometry[] = [box(0.12, 0.01, 0.2, 0, 0, 0)];
+  for (const z of [-0.06, 0.06]) s.push(cyl(0.008, BOTZO.y0 - 0.01, 0, 0.01, z, 12));
+  return { solids: s, wires: [] };
+}
+
+/** BOTZO's frame (as botzo()): body underside on the stand's posts, hips (front left, front right, back left, back right), leg lengths. */
+export const BOTZO = {
+  y0: 0.2,
+  hips: [[-1, 1], [1, 1], [-1, -1], [1, -1]].map(([sx, sz]) => v(sx * (0.13 / 2 + 0.02), 0.2 + 0.03, sz * (0.3 / 2 - 0.05))),
+  thigh: 0.077,
+  shin: 0.2,
+};
+
+/** BOTZO's body with its four hip servos, underside on y = y0 (BOTZO's frame). */
+export function botzoBody(): ModelParts {
   const s: THREE.BufferGeometry[] = [];
   const w: number[] = [];
-  const [L, W, H] = [0.3, 0.13, 0.1]; // body
-  const y0 = 0.2; // body underside, on the stand posts; the feet just clear the shelf
-  // Stand: base plate and two posts.
-  s.push(box(0.12, 0.01, 0.2, 0, 0, 0));
-  for (const z of [-0.06, 0.06]) s.push(cyl(0.008, y0 - 0.01, 0, 0.01, z, 12));
+  const [L, W, H] = [0.3, 0.13, 0.1];
+  const { y0 } = BOTZO;
   // Body, with the front corners chamfered like the printed shell.
   const shape = new THREE.Shape();
   const c = 0.025;
   shape.moveTo(-W / 2, 0).lineTo(W / 2, 0).lineTo(W / 2, H - c).lineTo(W / 2 - c, H).lineTo(-W / 2 + c, H).lineTo(-W / 2, H - c).closePath();
   s.push(new THREE.ExtrudeGeometry(shape, { depth: L, bevelEnabled: false }).translate(0, y0, -L / 2));
-  // Face: crescent eyes; slots along the sides.
+  // Face: round eyes; slots along the sides.
   const fz = L / 2 + 0.001;
   for (const x of [-0.03, 0.03]) {
     w.push(...wire(Array.from({ length: 13 }, (_, i) => {
@@ -666,24 +692,15 @@ function botzo(): ModelParts {
       w.push(...wire([[side * (W / 2 + 0.001), y0 + 0.05, z - 0.015], [side * (W / 2 + 0.001), y0 + 0.07, z + 0.015]]));
     }
   }
-  // Hip servos at each corner; the legs swing from them (botzoLeg, drawn by the story).
   for (const hip of BOTZO.hips) s.push(box(0.04, 0.04, 0.05, hip.x, hip.y - 0.02, hip.z));
   return { solids: s, wires: w };
 }
 
-/** BOTZO's hips (body frame as in botzo()), front left, front right, back left, back right. */
-export const BOTZO = {
-  hips: [[-1, 1], [1, 1], [-1, -1], [1, -1]].map(([sx, sz]) => v(sx * (0.13 / 2 + 0.02), 0.2 + 0.03, sz * (0.3 / 2 - 0.05))),
-};
-
-/**
- * One leg, as on the project site's photo, in its hip's frame: short thigh back towards the body's
- * middle, long shin down and out to a red foot (sx: side, sz: front +1 / back -1).
- */
-export function botzoLeg(sx: number, sz: number, hipY = 0.23): ModelParts {
-  const knee = v(sx * 0.012, -0.03, -sz * 0.07);
-  const foot = v(knee.x + sx * 0.008, 0.015 - hipY, knee.z + sz * 0.08);
-  return { solids: [link(v(0, 0, 0), knee, 0.025, 0.012), link(knee, foot, 0.025, 0.012), ball(0.014, foot)], wires: [] };
+/** One leg bar of BOTZO, from its joint down -y (the shin ends in the red foot). */
+export function botzoLink(len: number, foot = false): ModelParts {
+  const s: THREE.BufferGeometry[] = [link(v(0, 0, 0), v(0, -len, 0), 0.025, 0.012)];
+  if (foot) s.push(ball(0.014, v(0, -len, 0)));
+  return { solids: s, wires: [] };
 }
 
 /**

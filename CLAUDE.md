@@ -43,9 +43,13 @@ on a screen in the lab. Solo repo.
   - ALFRED (pre-print + README): the student writes and points; the overhead camera captures it; the PC's AI
     makes hints; the WidowX projects them on the sheet beside the writing, following the tracked puck;
     turning the puck pages, lifting it switches mode; the student finishes on paper.
-  - DJESTHESIA (project page + code): mixer and decks; the music's spectrum colours a fluid projected on
-    the table, kicks splash it; a mocap-gloved hand pushes it; two hands draw an EQ curve in the air that
-    reshapes the sound.
+  - DJESTHESIA (project video + code): laid out as in the video: six tables (3 × 2), decks and mixer at the
+    DJ's edge of the middle one, the fluid projected over everything in front of them (projector hung from
+    the truss: an estimate), a dark panel beside the decks and a white tangible dome. The music's spectrum
+    colours the fluid, kicks splash it; a gloved hand pushes it; one hand arms, the other draws an EQ curve
+    over the panel, which shows it and reshapes the sound.
+  - BOTZO (build video): the gait runs first on a blue simulation twin above the shelf; the robot stands
+    off its stand, trots along the shelf and back (two-bar legs by IK, foot-path loop) and sits again.
   Reduced motion holds each story's key frame (the icons show it too). Scan lines draw over the truss.
 - **Focus:** selecting a project (or its pill in the index under the intro) eases the camera in on
   everywhere its story goes; closing eases out; the idle tour uses the same focus.
@@ -95,5 +99,7 @@ on a screen in the lab. Solo repo.
   and the cube shelving; RODEO (10 s loop) now strafes there and drops the can through the room-end opening
   (rim and sensor light up) instead of stowing it. Far-wall iTrash unchanged.
 - 2026-12-01: idle tour zooms in on each project like select-to-zoom, plays one story loop, zooms out.
-- Open: several dimensions are estimates (ALFRED plate and projector tilt, DJ gear, OptiTrack truss height and camera count,
+- 2026-12-01: PUPPET and GAME swapped places (GAME nudged to x -4.35, clear of RODEO's lane; tested);
+  DJESTHESIA rebuilt from its video (six tables, z -0.4); BOTZO story (sim twin, trot along the shelf).
+- Open: several dimensions are estimates (ALFRED plate and projector tilt, DJ gear, DJ table size and projector mount, OptiTrack truss height and camera count,
   GAME table, RODEO's top frame); hosting undecided; build warns over 500 kB (three.js).

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { drawSolids, type Style } from './room';
 import {
-  ALFRED, BOTZO, DJ, ONCE, PUPPET, RODEO, botzoLeg, dashed, dashedArc, puppetCylinder, rodeo, tiago, type ModelParts,
+  ALFRED, BOTZO, DJ, ONCE, PUPPET, RODEO, botzoBody, botzoLink, dashed, dashedArc, puppetCylinder, rodeo, tiago, type ModelParts,
 } from './models';
 import { chainPose, Z_UP_TO_Y_UP, type Chain } from './chain';
 import { loadModelGeometries, type Robot } from './robots';
@@ -16,14 +16,14 @@ import { modelUrl, type Project } from './ui';
 // logged), ALFRED (the webcam reads the page, the projector writes guidance on it), RODEO (the robot
 // cleans up, proves it on-chain, is paid and buys its charge), DJESTHESIA (the DJ's controls drive the
 // sound and the projected visuals), iTrash (the camera sorts each item into its bin and pays a token).
-// ONCE (the arm cooks the tray in the microwave, a longer loop). GAME and BOTZO have little detail yet:
-// neutral loops (a projected ball between the pucks, a trot on the stand). With reduced motion, and in
-// the icons, each holds its key frame.
+// ONCE (the arm cooks the tray in the microwave, a longer loop), BOTZO (the gait runs in simulation, then
+// the robot trots along the shelf and back). GAME has little detail yet: a neutral loop (a projected ball
+// between the pucks). With reduced motion, and in the icons, each holds its key frame.
 
 export const STORY_PERIOD = 8; // seconds per loop
-const BLUE = 0x1769d1; // the site's highlight blue (--blue): PUPPET's VR replica
+const BLUE = 0x1769d1; // the site's highlight blue (--blue): PUPPET's VR replica, BOTZO's simulation
 /** Stories drawn in blue: selected, these setups stay in ink so the blue stays distinct (src/main.ts). */
-export const BLUE_STORIES = new Set(['puppet-setup']);
+export const BLUE_STORIES = new Set(['puppet-setup', 'botzo']);
 const INK = 0x2a2c30;
 const PAPER = 0xffffff;
 const LIGHT = 0xffe08a; // lit things: the microwave's light, the projected page
@@ -526,7 +526,7 @@ function rodeoStory(panther: THREE.BufferGeometry[] | null, arm: THREE.BufferGeo
   const rig = chainRig(arm ?? [], VX300S as Chain, robot, ARM_MOUNT, { crease: 40 });
   pieces.push(...rig.pieces);
   const pick = [item.x, item.z - 0.6, FACE_ROOM]; // the can 0.6 m ahead, the arm towards the viewer
-  const LANE = 1.55; // strafing past the chair (mecanum wheels), clear of PUPPET
+  const LANE = 1.55; // strafing past the chair (mecanum wheels), clear of GAME's table
   const atBin = [slot.x, RODEO.bin[3] + 0.475, FACE_WALL]; // front bumper 6.5 cm from the bin's end, the opening straight ahead
   const BASE: [number, number[]][] = [
     [0, [dock.x, dock.z, FACE_WALL]],
@@ -624,76 +624,90 @@ function glove(): ModelParts {
 }
 
 /**
- * DJESTHESIA (project page, code and photos): the DJ mixes on the mixer and decks; the music's spectrum
- * colours a fluid projected on the table (low red, mid green, high blue) and every kick makes it splash.
- * Turning an EQ knob shifts the colours (0-2 s). The DJ's mocap-gloved hand pushes the fluid around and
- * each kick injects more where the hand is (2-4.5 s). Then, one hand held in the air arms the drawing and
- * the other draws an EQ curve in the air (dots joined by a line), which reshapes the sound: the curve goes
- * to the mixer and the fluid's colours follow it (4.5-7.5 s). 120 BPM.
+ * DJESTHESIA (project video, page and code), on the six-table set-up of the video: the DJ mixes at the
+ * decks; the music's spectrum colours a fluid projected over the tables in front of them (low red, mid
+ * green, high blue) and every kick makes it splash (music changes visuals). Turning an EQ knob shifts
+ * the colours (0-2 s: the knob changes the music). The DJ's mocap-gloved right hand pushes the fluid
+ * around and each kick injects more where the hand is (2-4.5 s: gesture changes visuals). Then the left
+ * hand, held in the air, arms the drawing and the right hand draws an EQ curve in the air over the dark
+ * panel beside the decks; the panel shows the curve, it goes to the mixer and reshapes the sound, and the
+ * fluid's colours follow (4.5-7.5 s: gesture changes music). 120 BPM.
  */
 function djStory(): Story {
   const { root, pieces, add } = storyKit();
-  const { top, mixer, knob, fluid: [x0, z0, x1, z1], lens } = DJ;
+  const { top, mixer, knob, fluid: [x0, z0, x1, z1], lens, panel: [px, pz, pw, pd] } = DJ;
   const y = top + 0.003;
   const cx = (x0 + x1) / 2;
   const cz = (z0 + z1) / 2;
   const BEAT = 0.5;
   const ON: Opts = { ...SIGN, onTop: true };
-  // The projected area and the light from the lens (over the truss, like the other projections).
+  // The projected area and the light from the lens overhead (over the truss, like the other projections).
   const corners = [V(x0, y, z0), V(x1, y, z0), V(x1, y, z1), V(x0, y, z1)];
-  add(root, lines([...corners.flatMap((c, i) => [...c.toArray(), ...corners[(i + 1) % 4].toArray()]), ...corners.flatMap((c) => dashed(lens, c, 0.04, 0.04))]), { ...ON, weight: 1.2 });
-  // The fluid: soft blobs that drift, swell on each kick and take the spectrum's colours.
-  const blobs = Array.from({ length: 9 }, (_, i) => {
+  add(root, lines([...corners.flatMap((c, i) => [...c.toArray(), ...corners[(i + 1) % 4].toArray()]), ...corners.flatMap((c) => dashed(lens, c, 0.06, 0.06))]), { ...ON, weight: 1.2 });
+  // The fluid: soft blobs that drift over the whole top, swell on each kick and take the spectrum's colours.
+  const blobs = Array.from({ length: 18 }, (_, i) => {
     const m = new THREE.Mesh(new THREE.CircleGeometry(1, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: BANDS[i % 3], transparent: true, opacity: 0.6, depthWrite: false, depthTest: false }));
     m.renderOrder = 9;
     root.add(m);
     return m;
   });
   const splashes = [0, 1].map(() => add(root, lines(dashedArc(0, 0, 0, 1, 0, 2 * Math.PI)), { ...ON, weight: 1.6 }));
+  // The dark panel beside the decks (projected), where the drawn EQ curve shows.
+  const dark = new THREE.Mesh(new THREE.PlaneGeometry(2 * pw, 2 * pd).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: INK, transparent: true, opacity: 0.55, depthWrite: false, depthTest: false }));
+  dark.position.set(px, y, pz);
+  dark.renderOrder = 10;
+  root.add(dark);
+  const pc = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => V(px + a * pw, y, pz + b * pd));
+  add(root, lines(pc.flatMap((c, i) => [...c.toArray(), ...pc[(i + 1) % 4].toArray()])), { ...ON, weight: 1.2 });
   // The knob the DJ turns: a mark on its cap.
   const mark = add(root, lines([0, 0, 0, 0.012, 0, 0]), { ...ON, weight: 2 });
   mark.position.copy(knob).setY(knob.y + 0.018);
-  // The gloves (right: knob, then arming; left: pushing the fluid, then drawing).
-  const right = add(root, glove(), { crease: 40 });
+  // The gloves (left: knob, then arming; right: pushing the fluid, then drawing).
   const left = add(root, glove(), { crease: 40 });
-  // The EQ curve drawn in the air above the table: dots as the hand passes, then the line through them.
+  const right = add(root, glove(), { crease: 40 });
+  // The EQ curve drawn in the air over the panel: dots as the hand passes, then the line through them;
+  // the panel shows it (lows and highs up, mids cut) once it is drawn.
   const N = 9;
-  const curveX = (i: number) => -0.55 + (i / (N - 1)) * 0.7;
-  const BASE_H = 1.22;
-  const curveH = (i: number) => BASE_H + 0.16 * Math.cos((2 * Math.PI * i) / (N - 1)) - 0.04; // lows and highs up, mids cut
-  const CZ = 0.25;
+  const shape = (i: number) => Math.cos((2 * Math.PI * i) / (N - 1));
+  const curveX = (i: number) => px - pw * 0.85 + (i / (N - 1)) * pw * 1.7;
+  const BASE_H = top + 0.28;
+  const curveH = (i: number) => BASE_H + 0.08 * shape(i);
   const dots = Array.from({ length: N }, (_, i) => {
-    const d = add(root, ball(0.016), { fill: LIGHT, color: INK, onTop: true });
-    d.position.set(curveX(i), curveH(i), CZ);
+    const d = add(root, ball(0.012), { fill: LIGHT, color: INK, onTop: true });
+    d.position.set(curveX(i), curveH(i), pz);
     return d;
   });
-  const flat = add(root, lines(dashed(V(curveX(0), BASE_H, CZ), V(curveX(N - 1), BASE_H, CZ), 0.03, 0.03)), ON); // the flat EQ it reshapes
-  const curve = add(root, lines(Array.from({ length: N - 1 }, (_, i) => [curveX(i), curveH(i), CZ, curveX(i + 1), curveH(i + 1), CZ]).flat()), { ...ON, weight: 1.8 });
-  const armBox = V(0.4, 1.3, 0.3); // hand 1 held in here arms the drawing
+  const flat = add(root, lines(dashed(V(curveX(0), BASE_H, pz), V(curveX(N - 1), BASE_H, pz), 0.02, 0.02)), ON); // the flat EQ it reshapes
+  const seg = (f: (i: number) => number[]) => Array.from({ length: N - 1 }, (_, i) => [...f(i), ...f(i + 1)]).flat();
+  const curve = add(root, lines(seg((i) => [curveX(i), curveH(i), pz])), { ...ON, weight: 1.8 });
+  const shown = add(root, lines(seg((i) => [curveX(i), y + 0.001, pz - pd * 0.6 * shape(i)])), { color: LIGHT, onTop: true, weight: 1.8 }); // on the panel
+  const armAt = V(-0.45, top + 0.55, 0.62); // the left hand held in here arms the drawing
   const B = 0.07;
-  const cube = [-1, 1].flatMap((a) => [-1, 1].flatMap((b) => [-1, 1].map((c) => V(a * B, b * B, c * B).add(armBox))));
+  const cube = [-1, 1].flatMap((a) => [-1, 1].flatMap((b) => [-1, 1].map((c) => V(a * B, b * B, c * B).add(armAt))));
   const edges = cube.flatMap((p, i) => cube.slice(i + 1).filter((q) => Math.abs(p.distanceTo(q) - 2 * B) < 1e-6).map((q) => [p, q]));
-  const armBoxLines = add(root, lines(edges.flatMap(([p, q]) => dashed(p, q, 0.02, 0.015))), ON);
-  const send = add(root, ball(PULSE), DATA); // the curve, to the mixer's graphic EQ
+  const armBox = add(root, lines(edges.flatMap(([p, q]) => dashed(p, q, 0.02, 0.015))), ON);
+  const send = add(root, ball(PULSE), DATA); // the curve, to the mixer's EQ
 
-  // Hand paths [time, x, y, z].
-  const R: [number, number[]][] = [
-    [0, [knob.x, knob.y + 0.06, knob.z + 0.06]], [2.0, [knob.x, knob.y + 0.06, knob.z + 0.06]], [2.4, [0.3, 1.0, 0.35]],
-    [4.3, [0.3, 1.0, 0.35]], [4.8, [armBox.x, armBox.y, armBox.z]], [7.0, [armBox.x, armBox.y, armBox.z]], [7.6, [0.3, 1.0, 0.45]], [8, [knob.x, knob.y + 0.06, knob.z + 0.06]],
+  // Hand paths [time, x, y, z]: the DJ stands at +z, beyond the table's edge.
+  const atKnob = [knob.x, knob.y + 0.06, knob.z + 0.06];
+  const leftRest = [-0.5, top + 0.2, 0.85];
+  const L: [number, number[]][] = [
+    [0, atKnob], [2.0, atKnob], [2.4, leftRest], [4.3, leftRest], [4.7, armAt.toArray()], [7.0, armAt.toArray()], [7.6, leftRest], [8, atKnob],
   ];
-  const sweep = (f: number) => [x0 + 0.3 + 0.45 * Math.sin(f * Math.PI * 2) * 0.5 + 0.25, top + 0.06, cz + 0.18 * Math.sin(f * Math.PI * 2 + 1)];
-  const leftAt = (time: number): number[] => {
-    if (time < 1.8) return [-0.6, 0.95, 0.45];
-    if (time < 2.2) return keyed([[1.8, [-0.6, 0.95, 0.45]], [2.2, sweep(0)]], time);
+  const rightRest = [0.55, top + 0.2, 0.85];
+  const sweep = (f: number) => [0.95 + 0.5 * Math.sin(f * Math.PI * 2), top + 0.06, 0.05 + 0.3 * Math.sin(f * Math.PI * 2 + 1)];
+  const rightAt = (time: number): number[] => {
+    if (time < 1.8) return rightRest;
+    if (time < 2.2) return keyed([[1.8, rightRest], [2.2, sweep(0)]], time);
     if (time < 4.4) return sweep((time - 2.2) / 2.2);
-    if (time < 4.9) return keyed([[4.4, sweep(1)], [4.9, [curveX(0), curveH(0), CZ]]], time);
+    if (time < 4.9) return keyed([[4.4, sweep(1)], [4.9, [curveX(0), curveH(0), pz]]], time);
     if (time < 6.3) {
       const f = (time - 4.9) / 1.4;
       const i = f * (N - 1);
       const k = Math.min(N - 2, Math.floor(i));
-      return [curveX(0) + f * 0.7, curveH(k) + (curveH(k + 1) - curveH(k)) * (i - k), CZ];
+      return [curveX(0) + (curveX(N - 1) - curveX(0)) * f, curveH(k) + (curveH(k + 1) - curveH(k)) * (i - k), pz];
     }
-    return keyed([[6.3, [curveX(N - 1), curveH(N - 1), CZ]], [7.2, [-0.6, 0.95, 0.45]]], time);
+    return keyed([[6.3, [curveX(N - 1), curveH(N - 1), pz]], [7.2, rightRest]], time);
   };
   const hand = new THREE.Vector3();
   const weights = [0, 0, 0];
@@ -701,8 +715,8 @@ function djStory(): Story {
     const time = loopT(t);
     const ph = (time % BEAT) / BEAT;
     const kick = Math.exp(-ph * 5);
-    right.position.fromArray(keyed(R, time));
-    left.position.fromArray(leftAt(time));
+    left.position.fromArray(keyed(L, time));
+    right.position.fromArray(rightAt(time));
     // Knob: turned through the first two seconds (its EQ shifts the spectrum from lows to highs).
     const turn = smooth(time / 2) * (1 - smooth((time - 7.2) / 0.8));
     mark.rotation.y = -turn * 2.4;
@@ -714,38 +728,41 @@ function djStory(): Story {
     // Blobs: drifting, pulled after the hand while it pushes (2.2-4.4 s), swelling on each kick.
     const pushing = time > 2.2 && time < 4.4;
     blobs.forEach((b, i) => {
-      const a = i * 2.4 + time * 0.35;
-      let bx0 = cx + (x1 - x0) * 0.36 * Math.sin(a + i);
-      let bz0 = cz + (z1 - z0) * 0.32 * Math.cos(a * 1.3 + i * 0.7);
+      const a = i * 2.4 + time * 0.3;
+      let bx0 = cx + (x1 - x0) * 0.42 * Math.sin(a + i);
+      let bz0 = cz + (z1 - z0) * 0.3 * Math.cos(a * 1.3 + i * 0.7);
       if (pushing && i < 5) {
-        hand.fromArray(leftAt(Math.max(2.2, time - 0.12 * (i + 1))));
+        hand.fromArray(rightAt(Math.max(2.2, time - 0.12 * (i + 1))));
         const f = smooth((time - 2.2) / 0.4) * (1 - smooth((time - 4.0) / 0.4));
         bx0 += (hand.x - bx0) * f;
         bz0 += (hand.z - bz0) * f;
       }
       b.position.set(bx0, y, bz0);
-      b.scale.setScalar((0.1 + 0.03 * (i % 3)) * (1 + 0.3 * kick));
+      const r = (0.3 + 0.08 * (i % 3)) * (1 + 0.25 * kick);
+      b.scale.set(r, 1, r * 0.55); // streaks along the tables, inside their edges
       const band = i % 3;
       (b.material as THREE.MeshBasicMaterial).color.copy(BANDS[band]);
       (b.material as THREE.MeshBasicMaterial).opacity = 0.25 + 0.5 * Math.min(1, Math.max(0, weights[band]));
     });
-    // A splash on each kick: in the middle of the fluid, or where the hand is while it pushes.
+    // A splash on each kick: across the fluid, or where the hand is while it pushes.
     splashes.forEach((s, i) => {
       const f = ((time + i * BEAT) % (2 * BEAT)) / (2 * BEAT);
       s.visible = f < 0.8;
-      const p = pushing ? leftAt(time - f * 2 * BEAT) : [cx + 0.15 * Math.sin(Math.floor(time / BEAT) * 1.7), y, cz];
+      const k = Math.floor((time + i * BEAT) / (2 * BEAT));
+      const p = pushing ? rightAt(time - f * 2 * BEAT) : [cx + (x1 - x0) * 0.3 * Math.sin(k * 1.7 + i), y, cz + (z1 - z0) * 0.2 * Math.cos(k * 2.3)];
       s.position.set(p[0], y, p[2]);
-      s.scale.setScalar(0.03 + 0.14 * f);
+      s.scale.setScalar(0.05 + 0.3 * f);
     });
-    // Drawing: armed while the right hand is in the box; dots as the left hand passes; the line; sent.
-    armBoxLines.visible = time > 4.6 && time < 7.0;
+    // Drawing: armed while the left hand is in the box; dots as the right hand passes; the line; sent.
+    armBox.visible = time > 4.6 && time < 7.0;
     dots.forEach((d, i) => (d.visible = time > 4.9 + (1.4 * i) / (N - 1) && time < 7.4));
     curve.visible = time > 6.3 && time < 7.4;
+    shown.visible = time > 6.3;
     flat.visible = time > 4.8 && time < 7.4;
     send.visible = time > 6.4 && time < 7.0;
-    fly(V(curveX(N - 1), curveH(N - 1), CZ), V(mixer.x, mixer.y + 0.1, mixer.z), (time - 6.4) / 0.6, 0.1, send.position);
+    fly(V(curveX(N - 1), curveH(N - 1), pz), V(mixer.x, mixer.y + 0.1, mixer.z), (time - 6.4) / 0.6, 0.1, send.position);
   };
-  return { root, pieces, key: 5.9, update }; // drawing the curve, the fluid on the table
+  return { root, pieces, key: 5.9, update }; // drawing the curve, the fluid on the tables
 }
 
 /**
@@ -814,22 +831,105 @@ function gameStory(): Story {
   return { root, pieces, key: 1.0, update };
 }
 
-/** BOTZO (neutral: little detail yet): the quadruped trots in place on its stand, diagonal legs together. */
-function botzoStory(): Story {
-  const { root, pieces, add } = storyKit();
-  const legs = BOTZO.hips.map((hip, i) => {
-    const leg = add(root, botzoLeg(i % 2 ? 1 : -1, i < 2 ? 1 : -1, hip.y));
-    leg.position.copy(hip);
-    return leg;
-  });
-  const update = (t: number) => {
-    const time = loopT(t);
-    const a = 0.35 * Math.sin((time / 0.8) * 2 * Math.PI); // 10 strides per loop
-    legs.forEach((l, i) => (l.rotation.x = i === 0 || i === 3 ? a : -a));
+/**
+ * BOTZO (project page and build video): an open quadruped to simulate, build and program. The gait runs in
+ * simulation first: a blue twin on a checkered floor above the shelf moves a moment ahead. Then the
+ * robot does it: it stands up off its stand, turns along the shelf, trots out and back (diagonal legs
+ * together, each leg's two bars solved by inverse kinematics for a foot path of a flat stance and a lifted
+ * swing, drawn beside its front foot as in the video's sketch), turns back and sits on its stand.
+ */
+const BOTZO_STEP = 0.5; // seconds per gait cycle
+const BOTZO_LIFT = 0.03; // foot lift in the swing
+
+/** BOTZO's body and legs under `parent`; pose(time) places them along the walk. */
+function botzoRig(add: Add, parent: THREE.Object3D, opts: Opts = {}) {
+  const { hips, thigh: L1, shin: L2 } = BOTZO;
+  const dog = add(parent, botzoBody(), { crease: 40, ...opts });
+  const legs = hips.map((hip, i) => ({
+    hip,
+    sx: i % 2 ? 1 : -1,
+    sz: i < 2 ? 1 : -1,
+    phase: i === 0 || i === 3 ? 0 : 0.5, // trot: diagonal pairs together
+    thigh: add(dog, botzoLink(L1), opts),
+    shin: add(dog, botzoLink(L2, true), opts),
+  }));
+  // The walk [time, x, z, yaw, rise], in the setup's frame (the shelf runs along x): stand up, turn
+  // along the shelf, trot out, stop, trot back (backwards), turn back, sit on the stand.
+  const ALONG = -Math.PI / 2; // facing -x
+  const PATH: [number, number[]][] = [
+    [0, [0, 0, 0, 0]], [0.5, [0, 0, 0, 0.012]], [1.3, [0, 0, ALONG, 0.012]], [3.5, [-0.55, 0, ALONG, 0.012]],
+    [3.9, [-0.55, 0, ALONG, 0.012]], [6.3, [0, 0, ALONG, 0.012]], [7.1, [0, 0, 0, 0.012]], [7.6, [0, 0, 0, 0]],
+  ];
+  const stepping = (time: number) => smooth((time - 0.5) / 0.2) * (1 - smooth((time - 7.0) / 0.2)) * (time > 3.5 && time < 3.9 ? 0 : 1);
+  const DOWN = V(0, -1, 0);
+  const knee = new THREE.Vector3();
+  const foot = new THREE.Vector3();
+  const dir = new THREE.Vector3();
+  const pose = (time: number) => {
+    const [x, z, yaw, rise] = keyed(PATH, time);
+    dog.position.set(x, rise, z);
+    dog.rotation.y = yaw;
+    // Forward speed (along the heading): the stance stride matches it, so the planted feet stay put.
+    const [xa, za] = keyed(PATH, time - 0.01);
+    const [xb, zb] = keyed(PATH, time + 0.01);
+    const v = ((xb - xa) * Math.sin(yaw) + (zb - za) * Math.cos(yaw)) / 0.02;
+    const S = (v * BOTZO_STEP) / 2;
+    const lift = BOTZO_LIFT * stepping(time);
+    for (const g of legs) {
+      const p = (time / BOTZO_STEP + g.phase) % 1;
+      const swing = p >= 0.5;
+      const dz = swing ? -S / 2 + S * ((p - 0.5) / 0.5) : S / 2 - S * (p / 0.5);
+      foot.set(g.hip.x + g.sx * 0.02, 0.015 - rise + (swing ? lift * Math.sin(Math.PI * (p - 0.5) / 0.5) : 0), g.hip.z + g.sz * 0.01 + dz);
+      // Two-bar IK in the leg's plane (z forward, y up), knee towards the body's middle.
+      const tz = foot.z - g.hip.z;
+      const ty = foot.y - g.hip.y;
+      const D = Math.min(Math.hypot(tz, ty), L1 + L2 - 1e-4);
+      const a = Math.atan2(ty, tz) - g.sz * Math.acos(Math.min(1, (L1 * L1 + D * D - L2 * L2) / (2 * L1 * D)));
+      knee.set(g.hip.x + g.sx * 0.012, g.hip.y + L1 * Math.sin(a), g.hip.z + L1 * Math.cos(a));
+      g.thigh.position.copy(g.hip);
+      g.thigh.quaternion.setFromUnitVectors(DOWN, dir.subVectors(knee, g.hip).normalize());
+      g.shin.position.copy(knee);
+      g.shin.quaternion.setFromUnitVectors(DOWN, dir.subVectors(foot, knee).normalize());
+    }
+    return v;
   };
-  return { root, pieces, key: 0.2, update };
+  return { dog, pose };
 }
 
+function botzoStory(): Story {
+  const { root, pieces, add } = storyKit();
+  const robot = botzoRig(add, root);
+  // The simulation: a checkered floor above the shelf along the walk, with the blue twin a moment ahead.
+  const sim = new THREE.Object3D();
+  sim.position.set(0, 0.5, 0);
+  root.add(sim);
+  const blue: Opts = { color: BLUE, thin: true, crease: 85 };
+  const [gx0, gx1, gz0, gz1, G] = [-0.8, 0.2, -0.2, 0.2, 0.1];
+  const grid: number[] = [];
+  for (let x = gx0; x <= gx1 + 1e-6; x += G) grid.push(x, 0, gz0, x, 0, gz1);
+  for (let z = gz0; z <= gz1 + 1e-6; z += G) grid.push(gx0, 0, z, gx1, 0, z);
+  add(sim, lines(grid), { color: BLUE });
+  const twin = botzoRig(add, sim, blue);
+  const LEAD = 0.6; // the simulation runs the gait first
+  // The foot path beside the front-left foot: flat stance, lifted swing (the video's sketch).
+  const fl = BOTZO.hips[0];
+  const PATH_S = 0.08;
+  const loop: number[] = [];
+  const at = (k: number) => {
+    const f = k / 16;
+    return [fl.x - 0.05, 0.015 + BOTZO_LIFT * Math.sin(Math.PI * f), fl.z + 0.01 - PATH_S / 2 + PATH_S * f];
+  };
+  for (let k = 0; k < 16; k++) loop.push(...at(k), ...at(k + 1));
+  loop.push(fl.x - 0.05, 0.015, fl.z + 0.01 + PATH_S / 2, fl.x - 0.05, 0.015, fl.z + 0.01 - PATH_S / 2);
+  const footPath = add(robot.dog, lines(loop), { ...SIGN, weight: 1.4 });
+  const update = (t: number) => {
+    const time = loopT(t);
+    const v = robot.pose(time);
+    twin.pose(loopT(time + LEAD));
+    footPath.visible = Math.abs(v) > 0.05;
+  };
+  return { root, pieces, key: 2.4, update }; // trotting along the shelf
+}
 
 /**
  * ONCE: the arm opens the microwave, puts the tray in, closes the door and turns the timer dial; after
