@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { THEMES, sceneTheme } from './theme';
+import { THEMES, sceneTheme, themeSync, type Theme } from './theme';
 
 // A lab piece as drawSolids makes it: paper faces, ink lines, an ink outline uniform (built light).
 function lab() {
@@ -37,6 +37,59 @@ describe('scene colour scheme', () => {
       scheme.set(to);
       expect(colours()).toEqual(drawn(to));
       expect(scheme.get()).toBe(to);
+    }
+  });
+});
+
+// A page as main.ts wires it: the html attribute, the button label and the scene, shown together by show().
+function page(store: Map<string, Theme>) {
+  const { root, colours } = lab();
+  const scheme = sceneTheme(root);
+  let attr: Theme = store.get('theme') ?? 'light'; // the head script
+  let label = '';
+  const t = themeSync({
+    saved: () => store.get('theme') ?? null,
+    save: (to) => store.set('theme', to),
+    shown: () => attr,
+    show: (to) => {
+      attr = to;
+      label = to === 'dark' ? 'Light mode' : 'Dark mode';
+      scheme.set(to);
+    },
+  });
+  t.sync(); // first load
+  const state = () => ({ attr, label, scene: colours() });
+  return { ...t, state };
+}
+const consistent = (t: Theme) => ({ attr: t, label: t === 'dark' ? 'Light mode' : 'Dark mode', scene: drawn(t) });
+
+describe('page colour scheme', () => {
+  // The user's report: 3D view in light -> List view -> Dark mode -> back to 3D: the scene was dark but
+  // the page light, and the button then switched everything to dark.
+  for (const back of ['Back (bfcache: the page as it was, then pageshow)', '3D view link (a fresh load)']) {
+    it(`light 3D -> list -> dark -> ${back}: page, label and scene all follow the saved choice`, () => {
+      const store = new Map<string, Theme>();
+      const view3d = page(store);
+      expect(view3d.state()).toEqual(consistent('light'));
+      const list = page(store);
+      list.toggle();
+      expect(store.get('theme')).toBe('dark');
+      const returned = back.startsWith('Back') ? (view3d.sync(), view3d) : page(store);
+      expect(returned.state()).toEqual(consistent('dark'));
+      returned.toggle(); // the button shows "Light mode": it must go light
+      expect(store.get('theme')).toBe('light');
+      expect(returned.state()).toEqual(consistent('light'));
+    });
+  }
+
+  it('the button always sets the opposite of what is shown, and repeat syncs change nothing', () => {
+    const store = new Map<string, Theme>();
+    const p = page(store);
+    for (const to of ['dark', 'light', 'dark'] as const) {
+      p.toggle();
+      p.sync();
+      p.sync();
+      expect(p.state()).toEqual(consistent(to));
     }
   });
 });

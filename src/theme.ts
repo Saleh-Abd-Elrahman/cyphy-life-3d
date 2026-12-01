@@ -33,6 +33,23 @@ export function recolour(root: THREE.Object3D, from: Theme, to: Theme) {
 }
 
 /**
+ * The page's scheme with one source of truth: the saved choice (or, without storage, what is shown).
+ * `sync` puts the page attribute, the button label and the scene on it: call it on every entry (first
+ * load, pageshow, popstate, hashchange, storage, visibility). `toggle` saves the opposite of what is shown.
+ */
+export function themeSync(io: { saved(): Theme | null; save(t: Theme): void; shown(): Theme; show(t: Theme): void }) {
+  const sync = () => io.show(io.saved() ?? io.shown());
+  return {
+    sync,
+    toggle() {
+      const to: Theme = io.shown() === 'dark' ? 'light' : 'dark';
+      io.save(to); // may fail (private mode): then the choice lasts this visit
+      io.show(to);
+    },
+  };
+}
+
+/**
  * The scheme a scene is drawn in, kept with the scene (never read back from the page): switching to the
  * scheme it is already in does nothing, so the page and the scene can't drift into a double swap.
  */

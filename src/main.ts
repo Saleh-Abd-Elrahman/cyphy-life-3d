@@ -4,7 +4,7 @@ import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import projectsData from './projects.json';
 import { buildRoom, type Style } from './room';
-import { THEMES, recolour, sceneTheme, type Theme } from './theme';
+import { THEMES, recolour, sceneTheme, themeSync, type Theme } from './theme';
 import { createTruss } from './truss';
 import { BLUE_STORIES, STORY_PERIOD, buildStory, drawStory, type Story } from './stories';
 import { CAD_FILES, createRobot, finalParts, initialParts, type Robot } from './robots';
@@ -56,18 +56,22 @@ function applyTheme(to: Theme) {
   themeToggle.textContent = to === 'dark' ? 'Light mode' : 'Dark mode';
   onTheme?.(to);
 }
-applyTheme(currentTheme());
-themeToggle.addEventListener('click', () => {
-  const to: Theme = currentTheme() === 'dark' ? 'light' : 'dark';
-  try {
-    localStorage.setItem('theme', to);
-  } catch { /* private mode: the choice lasts this visit */ }
-  applyTheme(to);
+const theme = themeSync({
+  saved: savedTheme,
+  save: (t) => {
+    try {
+      localStorage.setItem('theme', t);
+    } catch { /* private mode */ }
+  },
+  shown: currentTheme,
+  show: applyTheme,
 });
-// The choice may change elsewhere: in the list view (then Back restores this page as it was) or another tab.
-const resync = () => applyTheme(savedTheme() ?? currentTheme());
-addEventListener('pageshow', (e) => e.persisted && resync());
-addEventListener('storage', (e) => e.key === 'theme' && resync());
+theme.sync();
+themeToggle.addEventListener('click', theme.toggle);
+// The choice may change elsewhere: in the list view (Back then restores this page as it was) or another tab.
+for (const e of ['pageshow', 'popstate', 'hashchange', 'focus']) addEventListener(e, theme.sync);
+addEventListener('storage', (e) => e.key === 'theme' && theme.sync());
+document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && theme.sync());
 
 // Plain list: always in the page. Visually hidden in the 3D view, where screen readers still get it.
 for (const p of projects) {
