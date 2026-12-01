@@ -18,6 +18,29 @@ const TURN = THREE.MathUtils.degToRad(30); // how far you can rotate either way
 const IDLE_SWAY = THREE.MathUtils.degToRad(20);
 const IDLE_SWAY_PERIOD_S = 40;
 const COLORS = { hover: 0x1769d1, selected: 0x0a9cf5 };
+/** Colour schemes (the CSS twins are in index.html): light = cyphy.life's #fff/#333, dark = white on black. */
+const THEMES = { light: { paper: 0xffffff, ink: 0x333333 }, dark: { paper: 0x000000, ink: 0xffffff } };
+type Theme = keyof typeof THEMES;
+/** Swaps ink and paper by role on every material (and the outlines' colour uniform); blue and story colours stay. */
+function recolour(root: THREE.Object3D, from: Theme, to: Theme) {
+  const [a, b] = [THEMES[from], THEMES[to]];
+  const seen = new Set<THREE.Color>();
+  const swap = (c: THREE.Color | undefined) => {
+    if (!c?.isColor || seen.has(c)) return;
+    seen.add(c);
+    const hex = c.getHex();
+    if (hex === a.ink) c.setHex(b.ink);
+    else if (hex === a.paper) c.setHex(b.paper);
+  };
+  root.traverse((o) => {
+    for (const m of [(o as THREE.Mesh).material ?? []].flat() as (THREE.Material & { color?: THREE.Color; uniforms?: Record<string, THREE.IUniform> })[]) {
+      const fixed = m.userData.theme as Record<Theme, number> | undefined;
+      if (fixed && m.color) m.color.setHex(fixed[to]);
+      else swap(m.color);
+      swap(m.uniforms?.color?.value as THREE.Color | undefined);
+    }
+  });
+}
 
 const projects = projectsData as Project[];
 const params = parseParams(location.search, projects.map((p) => p.id));
@@ -28,9 +51,28 @@ const intro = $('#intro');
 const card = $('#card');
 /** Phone layout (see the phone media query in index.html): chip strip, bottom sheet, portrait framing. */
 const phone = matchMedia('(max-width: 600px), (pointer: coarse) and (max-height: 500px)');
-// Chip thumbnails: icons/<id>-<model>-128.png (npm run icons).
-const chipIcons = import.meta.glob<string>('../icons/*-128.png', { eager: true, query: '?url', import: 'default' });
-const chipIcon = (id: string) => Object.entries(chipIcons).find(([path]) => path.split('/').pop()!.startsWith(`${id}-`))?.[1];
+// Chip thumbnails: icons/<id>-<model>-128.png, dark scheme in icons/dark/ (npm run icons).
+const chipIcons = import.meta.glob<string>('../icons/**/*-128.png', { eager: true, query: '?url', import: 'default' });
+const chipIcon = (id: string, theme: Theme) => Object.entries(chipIcons)
+  .find(([path]) => path.includes('/dark/') === (theme === 'dark') && path.split('/').pop()!.startsWith(`${id}-`))?.[1];
+
+// Light/dark toggle: index.html applies the saved scheme before first paint; the scene follows via onTheme.
+const themeToggle = $<HTMLButtonElement>('#theme-toggle');
+const currentTheme = (): Theme => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
+let onTheme: ((from: Theme, to: Theme) => void) | null = null;
+const showTheme = () => (themeToggle.textContent = currentTheme() === 'dark' ? 'Light mode' : 'Dark mode');
+showTheme();
+themeToggle.addEventListener('click', () => {
+  const from = currentTheme();
+  const to: Theme = from === 'dark' ? 'light' : 'dark';
+  if (to === 'dark') document.documentElement.dataset.theme = 'dark';
+  else delete document.documentElement.dataset.theme;
+  try {
+    localStorage.setItem('theme', to);
+  } catch { /* private mode: the choice lasts this visit */ }
+  showTheme();
+  onTheme?.(from, to);
+});
 
 // Plain list: always in the page. Visually hidden in the 3D view, where screen readers still get it.
 for (const p of projects) {
@@ -70,18 +112,18 @@ function init3D(renderer: THREE.WebGLRenderer) {
   labels.domElement.id = 'labels';
   stage.append(labels.domElement);
 
-  const css = getComputedStyle(document.documentElement);
-  const background = new THREE.Color(css.getPropertyValue('--bg').trim());
   const baseLinewidth = 1.1 * renderer.getPixelRatio();
+  // Everything is built in the light scheme, then recoloured (below) if the dark one is on.
   const style: Style = {
-    paper: 0x000000,
-    side: 0x000000,
-    ink: 0xffffff, // white on black; no greys
-    tape: 0xffffff,
+    paper: THEMES.light.paper,
+    side: THEMES.light.paper,
+    ink: THEMES.light.ink, // cyphy.life's text colour; no greys
+    tape: THEMES.light.ink,
     linewidth: baseLinewidth,
   };
 
   const scene = new THREE.Scene();
+  const background = new THREE.Color(THEMES.light.paper);
   scene.background = background;
   const lab = buildRoom(style);
   const truss = createTruss(style);
@@ -152,6 +194,7 @@ function init3D(renderer: THREE.WebGLRenderer) {
     });
     buildStory(p.robot, CAD_FILES).then((story) => {
       if (!story) return;
+      if (currentTheme() === 'dark') recolour(story.root, 'light', 'dark'); // its own materials; drawStory follows the style
       drawStory(story, style, r);
       r.root.traverse(weighLines);
       // The focus frames everywhere the story goes over its loop, so it stays put while the story plays.
@@ -200,6 +243,16 @@ function init3D(renderer: THREE.WebGLRenderer) {
     refresh();
   }
 
+  // Colour scheme: the style keeps the new colours for what draws later (CAD loads, hover states, stories).
+  onTheme = (from, to) => {
+    const b = THEMES[to];
+    recolour(scene, from, to);
+    background.setHex(b.paper);
+    Object.assign(style, { paper: b.paper, side: b.paper, ink: b.ink, tape: b.ink });
+    refresh();
+  };
+  if (currentTheme() === 'dark') onTheme('light', 'dark');
+
   // Project index under the intro (a pill per project) and, on phones, the strip (a chip per project).
   const indexLinks = new Map<string, HTMLAnchorElement>();
   const stripLinks = new Map<string, HTMLAnchorElement>();
@@ -207,8 +260,12 @@ function init3D(renderer: THREE.WebGLRenderer) {
     for (const [links, list, icon] of [[indexLinks, '#project-index ul', false], [stripLinks, '#strip ul', true]] as const) {
       const a = document.createElement('a');
       a.href = `?project=${p.id}`;
-      const src = icon && chipIcon(p.id);
-      if (src) a.append(Object.assign(document.createElement('img'), { src, alt: '', loading: 'lazy' }));
+      if (icon) {
+        for (const theme of ['light', 'dark'] as const) {
+          const src = chipIcon(p.id, theme);
+          if (src) a.append(Object.assign(document.createElement('img'), { src, alt: '', loading: 'lazy', className: `icon-${theme}` }));
+        }
+      }
       a.append(shortName(p));
       a.addEventListener('click', (e) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // let new-tab clicks through

@@ -72,8 +72,10 @@ try {
   if (!result) throw new Error('Timed out waiting for the icons.');
   sock.close();
 
-  mkdirSync(OUT, { recursive: true });
-  for (const f of readdirSync(OUT)) if (/\.(svg|png)$/.test(f)) rmSync(join(OUT, f));
+  for (const dir of [OUT, join(OUT, 'dark')]) {
+    mkdirSync(dir, { recursive: true });
+    for (const f of readdirSync(dir)) if (/\.(svg|png)$/.test(f)) rmSync(join(dir, f));
+  }
   for (const icon of JSON.parse(result)) {
     writeFileSync(join(OUT, `${icon.name}.svg`), icon.svg);
     for (const [width, dataUrl] of Object.entries(icon.pngs)) {

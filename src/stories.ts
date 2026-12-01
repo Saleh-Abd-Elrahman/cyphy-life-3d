@@ -24,8 +24,9 @@ export const STORY_PERIOD = 8; // seconds per loop
 const BLUE = 0x1769d1; // the site's highlight blue (--blue): PUPPET's VR replica, BOTZO's simulation
 /** Stories drawn in blue: selected, these setups stay in ink so the blue stays distinct (src/main.ts). */
 export const BLUE_STORIES = new Set(['puppet-setup', 'botzo']);
-const INK = 0xffffff; // = style.ink
-const PAPER = 0x000000; // = style.paper
+// Stories are built in the light scheme; the dark one is a recolour of the scene (src/main.ts THEMES).
+const INK = 0x333333; // = style.ink
+const PAPER = 0xffffff; // = style.paper
 const LIGHT = 0xffe08a; // lit things: the microwave's light, the projected page
 
 /**
@@ -98,15 +99,14 @@ function scanner(add: Add, parent: THREE.Object3D, eye: THREE.Vector3, [x0, z0, 
   // One mesh: rows at the line, the band's end and the pass's start edge (its rows move with the line), and the eye.
   const BAND = Math.min(0.1, Math.abs(z1 - z0) / 3);
   const pos = new THREE.Float32BufferAttribute(new Float32Array(27), 3);
-  const ink = new THREE.Color(INK);
   const g = new THREE.BufferGeometry().setAttribute('position', pos);
-  g.setAttribute('color', new THREE.Float32BufferAttribute([0.7, 0.7, 0.2, 0.2, 0.1, 0.1, 0.42, 0.42, 0.08].flatMap((a) => [ink.r, ink.g, ink.b, a]), 4));
+  g.setAttribute('color', new THREE.Float32BufferAttribute([0.7, 0.7, 0.2, 0.2, 0.1, 0.1, 0.42, 0.42, 0.08].flatMap((a) => [1, 1, 1, a]), 4));
   g.setIndex([0, 2, 1, 1, 2, 3, 2, 4, 3, 3, 4, 5, 6, 7, 8]);
   [z0, z1, z1, z0].forEach((r, i) => pos.setXYZ(2 * i, x0, y, r).setXYZ(2 * i + 1, x1, y, r));
   pos.setXYZ(8, eye.x, eye.y, eye.z);
   g.computeBoundingBox(); // the eye and the whole rectangle: the marks never leave them
   g.computeBoundingSphere();
-  const band = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide }));
+  const band = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: INK, vertexColors: true, transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide }));
   band.renderOrder = 10; // the scan's light shows through the truss overhead
   parent.add(band);
   return {
@@ -656,7 +656,8 @@ function djStory(): Story {
   });
   const splashes = [0, 1].map(() => add(root, lines(dashedArc(0, 0, 0, 1, 0, 2 * Math.PI)), { ...ON, weight: 1.6 }));
   // The dark panel beside the decks (projected), where the drawn EQ curve shows.
-  const dark = new THREE.Mesh(new THREE.PlaneGeometry(2 * pw, 2 * pd).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: PAPER, transparent: true, depthWrite: false }));
+  const dark = new THREE.Mesh(new THREE.PlaneGeometry(2 * pw, 2 * pd).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: INK, transparent: true, depthWrite: false }));
+  dark.material.userData.theme = { light: INK, dark: 0x000000 }; // dark in both schemes (light #333, dark #000)
   dark.position.set(px, y, pz);
   dark.renderOrder = 10;
   root.add(dark);
@@ -1189,6 +1190,7 @@ export async function buildStory(robot: NonNullable<Project['robot']>, files: Re
 /** Draws the story into the robot: its hardware highlights with it; pulses and marks keep their colours. */
 export function drawStory(story: Story, style: Style, robot: Robot) {
   const highlight: ReturnType<typeof drawSolids>[] = [];
+  const tone = (c: number) => (c === INK ? style.ink : c === PAPER ? style.paper : c); // the current colour scheme
   for (const p of story.pieces) {
     const d = drawSolids(p.parts.solids, style, true, p.parts.wires, p.crease ?? 30);
     if (p.weight) {
@@ -1203,12 +1205,12 @@ export function drawStory(story: Story, style: Style, robot: Robot) {
       d.lines.material.transparent = true; // sorted after the projection (renderOrder 9-10), depth-tested
       d.lines.renderOrder = 11;
     }
-    if (p.fill !== undefined) (d.faces.material as THREE.MeshBasicMaterial).color.set(p.fill);
+    if (p.fill !== undefined) (d.faces.material as THREE.MeshBasicMaterial).color.set(tone(p.fill));
     if (p.color !== undefined) {
-      d.lines.material.color.set(p.color);
+      d.lines.material.color.set(tone(p.color));
       if (d.hull) {
         const u = (d.hull.material as THREE.ShaderMaterial).uniforms;
-        u.color.value.set(p.color);
+        u.color.value.set(tone(p.color));
         if (p.thin) u.width.value *= 0.5;
       }
     } else highlight.push(d);

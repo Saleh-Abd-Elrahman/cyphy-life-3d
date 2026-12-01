@@ -1,11 +1,12 @@
 // Runs in the browser (scripts/icons/icons.html, opened by scripts/icons/export.mjs).
 // For each project's model: an SVG line drawing in the site's style at the default isometric angle
-// (black fill, white visible edges, heavier silhouette, no background) and PNGs rasterised from it.
+// (page-colour fill, ink visible edges, heavier silhouette, no background) and PNGs rasterised from it,
+// once per colour scheme (THEMES: light in icons/, dark in icons/dark/).
 //
 // How: the model is drawn exactly as on the site (finalParts). Its depth is rendered once from the
 // isometric camera; every candidate line (crease edges, wires, geometric silhouettes) is sampled
 // along its length against that depth, and only the visible stretches are written as SVG paths. The
-// white fill is the traced outline of the model's coverage.
+// fill is the traced outline of the model's coverage.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import projectsData from '../../src/projects.json';
@@ -23,7 +24,11 @@ const NAMES: Record<string, string> = {
   djesthesia: 'dj-booth',
   game: 'table',
 };
-const INK = '#ffffff'; // = style.ink
+// = the site's themes (src/main.ts THEMES): fill = page colour, stroke = ink.
+const THEMES = [
+  { dir: '', fill: '#ffffff', ink: '#333333' },
+  { dir: 'dark/', fill: '#000000', ink: '#ffffff' },
+];
 const VIEW_W = 1024; // SVG width in user units; PNGs scale from this
 const SUPER = 2; // depth/coverage are sampled at VIEW_W * SUPER
 const LINE = 1.3; // crease and wire width, in VIEW_W units
@@ -267,28 +272,33 @@ async function drawIcon(renderer: THREE.WebGLRenderer, project: Project) {
     .map((loop) => simplifyLoop(loop, 0.6).map(([x, y]) => `${r1(x / SUPER)} ${r1(y / SUPER)}`))
     .map((pts) => `M${pts.join('L')}Z`)
     .join('');
-  const svg = [
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${VIEW_W} ${viewH}" width="${VIEW_W}" height="${viewH}">`,
-    `<title>${project.name.split(':')[0]}</title>`,
-    `<path fill="#000000" fill-rule="evenodd" d="${fill}"/>`,
-    `<g fill="none" stroke="${INK}" stroke-linecap="round" stroke-linejoin="round">`,
-    `<path stroke-width="${LINE}" d="${visible(creases)}"/>`,
-    `<path stroke-width="${OUTLINE}" d="${visible(outline)}"/>`,
-    '</g></svg>',
-  ].join('\n');
+  const name = `${project.id}-${NAMES[project.id] ?? robot.shape ?? 'model'}`;
+  const out = [];
+  for (const theme of THEMES) {
+    const svg = [
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${VIEW_W} ${viewH}" width="${VIEW_W}" height="${viewH}">`,
+      `<title>${project.name.split(':')[0]}</title>`,
+      `<path fill="${theme.fill}" fill-rule="evenodd" d="${fill}"/>`,
+      `<g fill="none" stroke="${theme.ink}" stroke-linecap="round" stroke-linejoin="round">`,
+      `<path stroke-width="${LINE}" d="${visible(creases)}"/>`,
+      `<path stroke-width="${OUTLINE}" d="${visible(outline)}"/>`,
+      '</g></svg>',
+    ].join('\n');
 
-  const pngs: Record<number, string> = {};
-  const img = new Image();
-  img.src = `data:image/svg+xml;base64,${btoa(svg)}`;
-  await img.decode();
-  for (const width of PNG_WIDTHS) {
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = Math.round((viewH * width) / VIEW_W);
-    canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height);
-    pngs[width] = canvas.toDataURL('image/png');
+    const pngs: Record<number, string> = {};
+    const img = new Image();
+    img.src = `data:image/svg+xml;base64,${btoa(svg)}`;
+    await img.decode();
+    for (const width of PNG_WIDTHS) {
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = Math.round((viewH * width) / VIEW_W);
+      canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height);
+      pngs[width] = canvas.toDataURL('image/png');
+    }
+    out.push({ name: theme.dir + name, svg, pngs });
   }
-  return { name: `${project.id}-${NAMES[project.id] ?? robot.shape ?? 'model'}`, svg, pngs };
+  return out;
 }
 
 const status = window as unknown as { __icons?: unknown; __error?: string; __started?: boolean };
@@ -296,7 +306,7 @@ status.__started = true;
 try {
   const renderer = new THREE.WebGLRenderer();
   const icons = [];
-  for (const project of (projectsData as Project[]).filter((p) => p.robot)) icons.push(await drawIcon(renderer, project));
+  for (const project of (projectsData as Project[]).filter((p) => p.robot)) icons.push(...(await drawIcon(renderer, project)));
   status.__icons = icons;
 } catch (err) {
   status.__error = String((err as Error).stack ?? err);

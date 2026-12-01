@@ -19,8 +19,10 @@ on a screen in the lab. Solo repo.
 - Checks: ESLint, `tsc --noEmit`, Vitest.
 
 ## Key decisions
-- One page only; the drawing is the site. Style (2026-12-01): white on black, no greys (page, scene and solids #000; text, lines, icons and
-  outlines #fff; blue highlight and story colours kept), the truss faint (35% lines, see-through),
+- One page only; the drawing is the site. Style (2026-12-01): two schemes, no greys, toggled by the
+  top-left button (default light, saved in localStorage `theme`): light = cyphy.life's #fff page/solids and #333 text/lines;
+  dark = #000 page/solids and #fff content. The scene is built light and recoloured by role (`recolour` in src/main.ts;
+  a material's `userData.theme` pins per-scheme colours). Blue highlight and story colours are the same in both, the truss faint (35% lines, see-through),
   diorama slab, fixed isometric orthographic view that turns ±30° and eases back on release.
 - Our own take on the simonjeger.ch style: don't copy its artwork, illustrations or exact layout.
 - Machines are drawn at true size; small ones get padded invisible hit boxes, not enlarged models.
@@ -82,7 +84,7 @@ on a screen in the lab. Solo repo.
   edit-mode formatting, idle timer)
 - lint / typecheck: `npm run lint` · `npm run typecheck`
 - build: `npm run build` → `dist/` (`npm run preview` to serve it)
-- icons: `npm run icons` → `icons/` (SVG + transparent 1024/2048 px PNGs; needs Chrome, `CHROME_PATH`)
+- icons: `npm run icons` → `icons/` light, `icons/dark/` dark (SVG + transparent 128/1024/2048 px PNGs; needs Chrome, `CHROME_PATH`)
 - scan: `npm run scan -- scans/raw/<file>.glb --scale 5 --rotate=-16.5 --ceiling 2.3` → `scans/lab.glb`
 - deploy: push to main → `.github/workflows/pages.yml` builds with `--base=/<repo>/` and deploys GitHub Pages
   (needs the repo public + Pages on with build_type=workflow); check locally: `npm run build -- --base=/cyphy-life-3d/ && npx vite preview --base=/cyphy-life-3d/`
@@ -115,5 +117,6 @@ on a screen in the lab. Solo repo.
 - 2026-12-01: phone mode (chip strip, bottom sheet, portrait framing); desktop unchanged (pixel diff).
 - 2026-12-01: black and white (#fff/#333, from cyphy.life's CSS); truss at 35% and see-through. Icons rebuilt.
 - 2026-12-01: inverted to white on black (#000/#fff); icons rebuilt white-on-black.
+- 2026-12-01: light/dark toggle (both schemes pixel-identical to 97b1b98 / c965bd5 in the scene); both icon sets.
 - Open: several dimensions are estimates (ALFRED plate and projector tilt, DJ gear, DJ table size and projector mount, OptiTrack truss height and camera count,
   GAME table, RODEO's top frame); hosting undecided; build warns over 500 kB (three.js).
