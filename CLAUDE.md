@@ -9,7 +9,7 @@ on a screen in the lab. Solo repo.
 
 ## Stack, and why
 - Vite + TypeScript + three.js: one static page, fast on phones and the lab screen; no server.
-- The lab is simplified geometry in code (`src/room.ts`), drawn as clean edges: white solids hide the
+- The lab is simplified geometry in code (`src/room.ts`), drawn as clean edges: solids (filled with the page colour) hide the
   lines behind them, robots also get a silhouette outline. The scan is only a tracing reference.
 - Each project's machine is official CAD where its license allows redistribution (`scans/cad/*.glb`,
   built by `scripts/cad/`, credited in `CREDITS.md`, license texts in `LICENSES/`), otherwise built in
@@ -19,8 +19,8 @@ on a screen in the lab. Solo repo.
 - Checks: ESLint, `tsc --noEmit`, Vitest.
 
 ## Key decisions
-- One page only; the drawing is the site. Style (2026-12-01): black and white like cyphy.life (page and solids #fff, text and lines #333, its
-  exact colours; blue highlight kept: cyphy.life has a blue accent), the truss faint (35% lines, see-through),
+- One page only; the drawing is the site. Style (2026-12-01): white on black, no greys (page, scene and solids #000; text, lines, icons and
+  outlines #fff; blue highlight and story colours kept), the truss faint (35% lines, see-through),
   diorama slab, fixed isometric orthographic view that turns ±30° and eases back on release.
 - Our own take on the simonjeger.ch style: don't copy its artwork, illustrations or exact layout.
 - Machines are drawn at true size; small ones get padded invisible hit boxes, not enlarged models.
@@ -114,5 +114,6 @@ on a screen in the lab. Solo repo.
   iTrash project, beside the cube shelves, desk back flush to the wall, facing the room; its black board removed.
 - 2026-12-01: phone mode (chip strip, bottom sheet, portrait framing); desktop unchanged (pixel diff).
 - 2026-12-01: black and white (#fff/#333, from cyphy.life's CSS); truss at 35% and see-through. Icons rebuilt.
+- 2026-12-01: inverted to white on black (#000/#fff); icons rebuilt white-on-black.
 - Open: several dimensions are estimates (ALFRED plate and projector tilt, DJ gear, DJ table size and projector mount, OptiTrack truss height and camera count,
   GAME table, RODEO's top frame); hosting undecided; build warns over 500 kB (three.js).

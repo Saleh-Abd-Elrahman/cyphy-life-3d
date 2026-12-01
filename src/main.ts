@@ -74,10 +74,10 @@ function init3D(renderer: THREE.WebGLRenderer) {
   const background = new THREE.Color(css.getPropertyValue('--bg').trim());
   const baseLinewidth = 1.1 * renderer.getPixelRatio();
   const style: Style = {
-    paper: 0xffffff,
-    side: 0xffffff,
-    ink: 0x333333, // cyphy.life's text colour; no greys
-    tape: 0x333333,
+    paper: 0x000000,
+    side: 0x000000,
+    ink: 0xffffff, // white on black; no greys
+    tape: 0xffffff,
     linewidth: baseLinewidth,
   };
 

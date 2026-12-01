@@ -1,6 +1,6 @@
 // Runs in the browser (scripts/icons/icons.html, opened by scripts/icons/export.mjs).
 // For each project's model: an SVG line drawing in the site's style at the default isometric angle
-// (white fill, dark visible edges, heavier silhouette, no background) and PNGs rasterised from it.
+// (black fill, white visible edges, heavier silhouette, no background) and PNGs rasterised from it.
 //
 // How: the model is drawn exactly as on the site (finalParts). Its depth is rendered once from the
 // isometric camera; every candidate line (crease edges, wires, geometric silhouettes) is sampled
@@ -23,7 +23,7 @@ const NAMES: Record<string, string> = {
   djesthesia: 'dj-booth',
   game: 'table',
 };
-const INK = '#333333'; // = style.ink
+const INK = '#ffffff'; // = style.ink
 const VIEW_W = 1024; // SVG width in user units; PNGs scale from this
 const SUPER = 2; // depth/coverage are sampled at VIEW_W * SUPER
 const LINE = 1.3; // crease and wire width, in VIEW_W units
@@ -270,7 +270,7 @@ async function drawIcon(renderer: THREE.WebGLRenderer, project: Project) {
   const svg = [
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${VIEW_W} ${viewH}" width="${VIEW_W}" height="${viewH}">`,
     `<title>${project.name.split(':')[0]}</title>`,
-    `<path fill="#ffffff" fill-rule="evenodd" d="${fill}"/>`,
+    `<path fill="#000000" fill-rule="evenodd" d="${fill}"/>`,
     `<g fill="none" stroke="${INK}" stroke-linecap="round" stroke-linejoin="round">`,
     `<path stroke-width="${LINE}" d="${visible(creases)}"/>`,
     `<path stroke-width="${OUTLINE}" d="${visible(outline)}"/>`,
