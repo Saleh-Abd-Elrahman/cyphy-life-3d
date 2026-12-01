@@ -624,7 +624,7 @@ function glove(): ModelParts {
 }
 
 /**
- * DJESTHESIA (project video, page and code), on the six-table set-up of the video: the DJ mixes at the
+ * DJESTHESIA (project video, page and code), on four of the video's six tables: the DJ mixes at the
  * decks; the music's spectrum colours a fluid projected over the tables in front of them (low red, mid
  * green, high blue) and every kick makes it splash (music changes visuals). Turning an EQ knob shifts
  * the colours (0-2 s: the knob changes the music). The DJ's mocap-gloved right hand pushes the fluid
@@ -729,7 +729,7 @@ function djStory(): Story {
     const pushing = time > 2.2 && time < 4.4;
     blobs.forEach((b, i) => {
       const a = i * 2.4 + time * 0.3;
-      let bx0 = cx + (x1 - x0) * 0.42 * Math.sin(a + i);
+      let bx0 = cx + (x1 - x0) * 0.36 * Math.sin(a + i);
       let bz0 = cz + (z1 - z0) * 0.3 * Math.cos(a * 1.3 + i * 0.7);
       if (pushing && i < 5) {
         hand.fromArray(rightAt(Math.max(2.2, time - 0.12 * (i + 1))));

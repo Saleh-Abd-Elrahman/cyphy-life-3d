@@ -43,8 +43,8 @@ on a screen in the lab. Solo repo.
   - ALFRED (pre-print + README): the student writes and points; the overhead camera captures it; the PC's AI
     makes hints; the WidowX projects them on the sheet beside the writing, following the tracked puck;
     turning the puck pages, lifting it switches mode; the student finishes on paper.
-  - DJESTHESIA (project video + code): laid out as in the video: six tables (3 × 2), decks and mixer at the
-    DJ's edge of the middle one, the fluid projected over everything in front of them (projector hung from
+  - DJESTHESIA (project video + code): after the video, cut to four tables (2 × 2) to fit; decks and mixer at
+    the DJ's edge (the edge nearer the default camera), the fluid projected over everything in front of them (projector hung from
     the truss: an estimate), a dark panel beside the decks and a white tangible dome. The music's spectrum
     colours the fluid, kicks splash it; a gloved hand pushes it; one hand arms, the other draws an EQ curve
     over the panel, which shows it and reshapes the sound.
@@ -101,5 +101,7 @@ on a screen in the lab. Solo repo.
 - 2026-12-01: idle tour zooms in on each project like select-to-zoom, plays one story loop, zooms out.
 - 2026-12-01: PUPPET and GAME swapped places (GAME nudged to x -4.35, clear of RODEO's lane; tested);
   DJESTHESIA rebuilt from its video (six tables, z -0.4); BOTZO story (sim twin, trot along the shelf).
+- 2026-12-01: PUPPET moved inside the OptiTrack tape ([-2.5, 0, -5.45]); DJESTHESIA cut to 2 × 2 tables,
+  turned so the DJ edge faces the camera, at [-1.45, 0, -1.0] (decks clear of the truss at room view).
 - Open: several dimensions are estimates (ALFRED plate and projector tilt, DJ gear, DJ table size and projector mount, OptiTrack truss height and camera count,
   GAME table, RODEO's top frame); hosting undecided; build warns over 500 kB (three.js).

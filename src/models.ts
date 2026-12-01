@@ -365,8 +365,8 @@ function itrash(): ModelParts {
 }
 
 /**
- * DJESTHESIA's frame (the DJ stands at +z, facing -z): six tables pushed together, three across and two
- * deep (TW × TD each), the decks and mixer at the DJ's edge of the middle one, the fluid projected over
+ * DJESTHESIA's frame (the DJ stands at +z, facing -z): four tables pushed together, two across and two
+ * deep (TW × TD each), the decks and mixer at the DJ's edge, across the front seam, the fluid projected over
  * the whole top in front of them. `knob`: the EQ knob the DJ turns; `panel`: the dark projected panel
  * (centre, half sizes) that shows the EQ curve, at the DJ's right of the decks; `lens`: the projector's
  * lens, hung from the truss beam overhead (its mount isn't in the video: an estimate).
@@ -377,15 +377,15 @@ export const DJ = {
   tables: [TW, TD] as const,
   mixer: v(0, 0.74, 0.5),
   knob: v(-0.035, 0.82, 0.39),
-  fluid: [-1.5 * TW + 0.05, -TD + 0.05, 1.5 * TW - 0.05, TD - 0.05] as const,
+  fluid: [-TW + 0.05, -TD + 0.05, TW - 0.05, TD - 0.05] as const,
   panel: [0.72, 0.42, 0.13, 0.075] as const,
   dome: v(-0.62, 0.74, 0.5),
-  lens: v(-0.9, 2.2, 0),
+  lens: v(0.3, 2.2, 0),
 };
 
 /**
- * DJESTHESIA (SIGGRAPH 2025 Real-Time Live!), laid out as in its project video: six white tables in a
- * 3 × 2 block; two decks and a four-channel mixer at the DJ's edge of the middle front table; everything
+ * DJESTHESIA (SIGGRAPH 2025 Real-Time Live!), laid out after its project video (six tables there, four
+ * here to fit the room): a 2 × 2 block; two decks and a four-channel mixer at the DJ's edge; everything
  * else is projection surface for the fluid, which the story draws. A white tangible dome with markers
  * stands beside the decks. Table size is estimated from the decks. The projector hangs from the truss.
  */
@@ -393,7 +393,7 @@ function djBooth(): ModelParts {
   const s: THREE.BufferGeometry[] = [];
   const w: number[] = [];
   const { top, mixer, lens, dome } = DJ;
-  for (const x of [-TW, 0, TW]) for (const z of [-TD / 2, TD / 2]) s.push(...table(TW - 0.01, TD - 0.01, top, x, z));
+  for (const x of [-TW / 2, TW / 2]) for (const z of [-TD / 2, TD / 2]) s.push(...table(TW - 0.01, TD - 0.01, top, x, z));
   const deck = (x: number) => {
     s.push(box(0.32, 0.07, 0.38, x, top, mixer.z));
     s.push(cyl(0.12, 0.012, x, top + 0.07, mixer.z + 0.05, 32)); // jog wheel
