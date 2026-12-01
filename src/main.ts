@@ -65,8 +65,12 @@ showTheme();
 themeToggle.addEventListener('click', () => {
   const from = currentTheme();
   const to: Theme = from === 'dark' ? 'light' : 'dark';
-  if (to === 'dark') document.documentElement.dataset.theme = 'dark';
-  else delete document.documentElement.dataset.theme;
+  const root = document.documentElement;
+  root.classList.add('theme-switching'); // no hover fades: every colour changes at once
+  if (to === 'dark') root.dataset.theme = 'dark';
+  else delete root.dataset.theme;
+  void document.body.offsetWidth; // full style flush: the new colours land before the fades come back
+  root.classList.remove('theme-switching');
   try {
     localStorage.setItem('theme', to);
   } catch { /* private mode: the choice lasts this visit */ }

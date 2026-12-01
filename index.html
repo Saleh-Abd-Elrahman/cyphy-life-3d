@@ -29,6 +29,9 @@
         background: var(--paper); color: var(--ink); border-radius: 8px; font-size: 0.85rem; text-decoration: none;
         border: 1.5px solid var(--ink); font-family: inherit; line-height: inherit; cursor: pointer; }
       .chip:hover { color: var(--blue); }
+      /* Hover fades (0.15 s); off while the colour scheme switches, so the toggle stays instant. */
+      .chip, .project-links a, #card .close, #strip a { transition: color 0.15s, border-color 0.15s, background-color 0.15s; }
+      .theme-switching * { transition: none !important; }
 
       /* Scene beside the text on wide screens; scene above the text on phones. */
       #app { display: grid; grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr); align-items: center;
@@ -58,6 +61,9 @@
         color: var(--ink); text-decoration: none; font-weight: 600; font-size: 0.85rem; }
       .project-links a:hover { border-color: var(--blue); color: var(--blue); }
       #project-index .project-links { margin: 0; max-width: 36rem; }
+      /* Project labels: uppercase and tracked, like the card's NAME. */
+      #project-index .project-links a, #strip a { text-transform: uppercase; }
+      #project-index .project-links a { letter-spacing: 0.06em; } /* the phone chips are too narrow to track */
 
       /* Invisible keyboard/touch target on each robot; shows a ring only when focused from the keyboard. */
       .robot-target { pointer-events: auto; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%;
