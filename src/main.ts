@@ -49,12 +49,25 @@ let onTheme: ((to: Theme) => void) | null = null; // the scene's side (init3D)
 function applyTheme(to: Theme) {
   const root = document.documentElement;
   root.classList.add('theme-switching'); // no hover fades: every colour changes at once
-  if (to === 'dark') root.dataset.theme = 'dark';
-  else delete root.dataset.theme;
+  root.dataset.theme = to;
   void document.body.offsetWidth; // full style flush: the new colours land before the fades come back
   root.classList.remove('theme-switching');
   themeToggle.textContent = to === 'dark' ? 'Light mode' : 'Dark mode';
   onTheme?.(to);
+}
+let sceneScheme: (() => Theme) | null = null; // the scheme the scene is drawn in (init3D)
+/** The visible check: the page attribute, its computed colours, the label and the scene all show `t`. */
+function themeAgrees(t: Theme) {
+  const got = {
+    attr: document.documentElement.dataset.theme,
+    page: getComputedStyle(document.body).backgroundColor,
+    label: themeToggle.textContent,
+    scene: sceneScheme?.() ?? t,
+  };
+  const ok = got.attr === t && got.page === (t === 'dark' ? 'rgb(0, 0, 0)' : 'rgb(255, 255, 255)')
+    && got.label === (t === 'dark' ? 'Light mode' : 'Dark mode') && got.scene === t;
+  if (!ok) console.warn('colour scheme out of sync, applying again', { want: t, ...got });
+  return ok;
 }
 const theme = themeSync({
   saved: savedTheme,
@@ -65,8 +78,12 @@ const theme = themeSync({
   },
   shown: currentTheme,
   show: applyTheme,
+  agree: themeAgrees,
 });
 theme.sync();
+// Again once the page has loaded and painted: the first load must be right without a focus change.
+addEventListener('load', theme.sync);
+requestAnimationFrame(() => requestAnimationFrame(theme.sync));
 themeToggle.addEventListener('click', theme.toggle);
 // The choice may change elsewhere: in the list view (Back then restores this page as it was) or another tab.
 for (const e of ['pageshow', 'popstate', 'hashchange', 'focus']) addEventListener(e, theme.sync);
@@ -251,6 +268,7 @@ function init3D(renderer: THREE.WebGLRenderer) {
     Object.assign(style, { paper: b.paper, side: b.paper, ink: b.ink, tape: b.ink });
     refresh();
   };
+  sceneScheme = scheme.get;
   onTheme(currentTheme());
 
   // Project index under the intro (a pill per project) and, on phones, the strip (a chip per project).

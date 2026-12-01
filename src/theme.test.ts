@@ -93,3 +93,25 @@ describe('page colour scheme', () => {
     }
   });
 });
+
+describe('theme visible check', () => {
+  // The user's report: after the 3D view link the label and scene were dark but the page CSS light,
+  // until a focus change applied the scheme again. sync() checks everything agrees and applies again if not.
+  it('applies again when the page does not show what was applied', () => {
+    let css: Theme = 'light';
+    let shows = 0;
+    const t = themeSync({
+      saved: () => 'dark',
+      save: () => {},
+      shown: () => css,
+      show: (to) => {
+        shows++;
+        if (shows > 1) css = to; // the first apply doesn't reach the page
+      },
+      agree: (to) => css === to,
+    });
+    t.sync();
+    expect(css).toBe('dark');
+    expect(shows).toBe(2);
+  });
+});

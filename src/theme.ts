@@ -37,8 +37,16 @@ export function recolour(root: THREE.Object3D, from: Theme, to: Theme) {
  * `sync` puts the page attribute, the button label and the scene on it: call it on every entry (first
  * load, pageshow, popstate, hashchange, storage, visibility). `toggle` saves the opposite of what is shown.
  */
-export function themeSync(io: { saved(): Theme | null; save(t: Theme): void; shown(): Theme; show(t: Theme): void }) {
-  const sync = () => io.show(io.saved() ?? io.shown());
+export function themeSync(io: {
+  saved(): Theme | null; save(t: Theme): void; shown(): Theme; show(t: Theme): void;
+  /** Whether everything shows `t` (page attribute and computed colours, label, scene); a miss is shown again. */
+  agree?(t: Theme): boolean;
+}) {
+  const sync = () => {
+    const t = io.saved() ?? io.shown();
+    io.show(t);
+    if (io.agree && !io.agree(t)) io.show(t);
+  };
   return {
     sync,
     toggle() {

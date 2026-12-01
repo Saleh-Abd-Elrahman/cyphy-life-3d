@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>CyPhy Life</title>
-    <script>try { if (localStorage.getItem('theme') === 'dark') document.documentElement.dataset.theme = 'dark'; } catch {}</script>
+    <script>{ let t = 'light'; try { if (localStorage.getItem('theme') === 'dark') t = 'dark'; } catch {} document.documentElement.dataset.theme = t; }</script>
     <style>
       :root {
         --bg: #fff; /* light (default): cyphy.life's white page, #333 text (its style.css), no greys */
