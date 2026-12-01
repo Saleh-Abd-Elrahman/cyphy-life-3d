@@ -4,6 +4,7 @@ import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import projectsData from './projects.json';
 import { buildRoom, type Style } from './room';
+import { THEMES, recolour, sceneTheme, type Theme } from './theme';
 import { createTruss } from './truss';
 import { BLUE_STORIES, STORY_PERIOD, buildStory, drawStory, type Story } from './stories';
 import { CAD_FILES, createRobot, finalParts, initialParts, type Robot } from './robots';
@@ -18,30 +19,6 @@ const TURN = THREE.MathUtils.degToRad(30); // how far you can rotate either way
 const IDLE_SWAY = THREE.MathUtils.degToRad(20);
 const IDLE_SWAY_PERIOD_S = 40;
 const COLORS = { hover: 0x1769d1, selected: 0x0a9cf5 };
-/** Colour schemes (the CSS twins are in index.html): light = cyphy.life's #fff/#333, dark = white on black. */
-const THEMES = { light: { paper: 0xffffff, ink: 0x333333 }, dark: { paper: 0x000000, ink: 0xffffff } };
-type Theme = keyof typeof THEMES;
-/** Swaps ink and paper by role on every material (and the outlines' colour uniform); blue and story colours stay. */
-function recolour(root: THREE.Object3D, from: Theme, to: Theme) {
-  const [a, b] = [THEMES[from], THEMES[to]];
-  const seen = new Set<THREE.Color>();
-  const swap = (c: THREE.Color | undefined) => {
-    if (!c?.isColor || seen.has(c)) return;
-    seen.add(c);
-    const hex = c.getHex();
-    if (hex === a.ink) c.setHex(b.ink);
-    else if (hex === a.paper) c.setHex(b.paper);
-  };
-  root.traverse((o) => {
-    for (const m of [(o as THREE.Mesh).material ?? []].flat() as (THREE.Material & { color?: THREE.Color; uniforms?: Record<string, THREE.IUniform> })[]) {
-      const fixed = m.userData.theme as Record<Theme, number> | undefined;
-      if (fixed && m.color) m.color.setHex(fixed[to]);
-      else swap(m.color);
-      swap(m.uniforms?.color?.value as THREE.Color | undefined);
-    }
-  });
-}
-
 const projects = projectsData as Project[];
 const params = parseParams(location.search, projects.map((p) => p.id));
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
@@ -56,27 +33,41 @@ const chipIcons = import.meta.glob<string>('../icons/**/*-128.png', { eager: tru
 const chipIcon = (id: string, theme: Theme) => Object.entries(chipIcons)
   .find(([path]) => path.includes('/dark/') === (theme === 'dark') && path.split('/').pop()!.startsWith(`${id}-`))?.[1];
 
-// Light/dark toggle: index.html applies the saved scheme before first paint; the scene follows via onTheme.
+// Light/dark toggle: index.html applies the saved scheme before first paint. The page (CSS) and the scene
+// each track their own scheme and are both set to the target, so they can't drift apart.
 const themeToggle = $<HTMLButtonElement>('#theme-toggle');
 const currentTheme = (): Theme => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
-let onTheme: ((from: Theme, to: Theme) => void) | null = null;
-const showTheme = () => (themeToggle.textContent = currentTheme() === 'dark' ? 'Light mode' : 'Dark mode');
-showTheme();
-themeToggle.addEventListener('click', () => {
-  const from = currentTheme();
-  const to: Theme = from === 'dark' ? 'light' : 'dark';
+const savedTheme = (): Theme | null => {
+  try {
+    const t = localStorage.getItem('theme');
+    return t === 'dark' || t === 'light' ? t : null;
+  } catch {
+    return null;
+  }
+};
+let onTheme: ((to: Theme) => void) | null = null; // the scene's side (init3D)
+function applyTheme(to: Theme) {
   const root = document.documentElement;
   root.classList.add('theme-switching'); // no hover fades: every colour changes at once
   if (to === 'dark') root.dataset.theme = 'dark';
   else delete root.dataset.theme;
   void document.body.offsetWidth; // full style flush: the new colours land before the fades come back
   root.classList.remove('theme-switching');
+  themeToggle.textContent = to === 'dark' ? 'Light mode' : 'Dark mode';
+  onTheme?.(to);
+}
+applyTheme(currentTheme());
+themeToggle.addEventListener('click', () => {
+  const to: Theme = currentTheme() === 'dark' ? 'light' : 'dark';
   try {
     localStorage.setItem('theme', to);
   } catch { /* private mode: the choice lasts this visit */ }
-  showTheme();
-  onTheme?.(from, to);
+  applyTheme(to);
 });
+// The choice may change elsewhere: in the list view (then Back restores this page as it was) or another tab.
+const resync = () => applyTheme(savedTheme() ?? currentTheme());
+addEventListener('pageshow', (e) => e.persisted && resync());
+addEventListener('storage', (e) => e.key === 'theme' && resync());
 
 // Plain list: always in the page. Visually hidden in the 3D view, where screen readers still get it.
 for (const p of projects) {
@@ -127,6 +118,7 @@ function init3D(renderer: THREE.WebGLRenderer) {
   };
 
   const scene = new THREE.Scene();
+  const scheme = sceneTheme(scene, 'light'); // what the scene is drawn in (it's built light)
   const background = new THREE.Color(THEMES.light.paper);
   scene.background = background;
   const lab = buildRoom(style);
@@ -198,7 +190,7 @@ function init3D(renderer: THREE.WebGLRenderer) {
     });
     buildStory(p.robot, CAD_FILES).then((story) => {
       if (!story) return;
-      if (currentTheme() === 'dark') recolour(story.root, 'light', 'dark'); // its own materials; drawStory follows the style
+      recolour(story.root, 'light', scheme.get()); // its own materials are built light; drawStory follows the style
       drawStory(story, style, r);
       r.root.traverse(weighLines);
       // The focus frames everywhere the story goes over its loop, so it stays put while the story plays.
@@ -248,14 +240,14 @@ function init3D(renderer: THREE.WebGLRenderer) {
   }
 
   // Colour scheme: the style keeps the new colours for what draws later (CAD loads, hover states, stories).
-  onTheme = (from, to) => {
+  onTheme = (to) => {
+    if (!scheme.set(to)) return; // already drawn in it
     const b = THEMES[to];
-    recolour(scene, from, to);
     background.setHex(b.paper);
     Object.assign(style, { paper: b.paper, side: b.paper, ink: b.ink, tape: b.ink });
     refresh();
   };
-  if (currentTheme() === 'dark') onTheme('light', 'dark');
+  onTheme(currentTheme());
 
   // Project index under the intro (a pill per project) and, on phones, the strip (a chip per project).
   const indexLinks = new Map<string, HTMLAnchorElement>();

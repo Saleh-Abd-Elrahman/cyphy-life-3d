@@ -21,7 +21,7 @@ on a screen in the lab. Solo repo.
 ## Key decisions
 - One page only; the drawing is the site. Style (2026-12-01): two schemes, no greys, toggled by the
   top-left button (default light, saved in localStorage `theme`): light = cyphy.life's #fff page/solids and #333 text/lines;
-  dark = #000 page/solids and #fff content. The scene is built light and recoloured by role (`recolour` in src/main.ts;
+  dark = #000 page/solids and #fff content. The scene is built light and recoloured by role (src/theme.ts: the scene tracks its own scheme, so a switch is idempotent;
   a material's `userData.theme` pins per-scheme colours). Blue highlight and story colours are the same in both, the truss faint (35% lines, see-through),
   diorama slab, fixed isometric orthographic view that turns ±30° and eases back on release.
 - Our own take on the simonjeger.ch style: don't copy its artwork, illustrations or exact layout.
