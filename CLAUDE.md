@@ -66,7 +66,7 @@ on a screen in the lab. Solo repo.
   and the overlay code is dev-only. The published page has no camera imagery.
 - Only content from cyphy.life; don't invent details. Eight projects: puppet, alfred, rodeo, djesthesia,
   itrash, game, botzo, once (botzo and once are placeholders until the user supplies their content).
-- Hosting: GitHub Pages (https://saleh-abd-elrahman.github.io/cyphy-life-3d/) once the repo is public. Keep the build static.
+- Hosting: GitHub Pages at the custom domain https://3d-demo.cyphy.life/ (`public/CNAME`), served from the root. Keep the build static.
 
 ## Gotchas
 - From the iso angle the 1.1 m front wall hides low objects within ~0.5 m of it; check placements near
@@ -86,8 +86,8 @@ on a screen in the lab. Solo repo.
 - build: `npm run build` → `dist/` (`npm run preview` to serve it)
 - icons: `npm run icons` → `icons/` light, `icons/dark/` dark (SVG + transparent 128/1024/2048 px PNGs; needs Chrome, `CHROME_PATH`)
 - scan: `npm run scan -- scans/raw/<file>.glb --scale 5 --rotate=-16.5 --ceiling 2.3` → `scans/lab.glb`
-- deploy: push to main → `.github/workflows/pages.yml` builds with `--base=/<repo>/` and deploys GitHub Pages
-  (needs the repo public + Pages on with build_type=workflow); check locally: `npm run build -- --base=/cyphy-life-3d/ && npx vite preview --base=/cyphy-life-3d/`
+- deploy: push to main → `.github/workflows/pages.yml` builds with `--base=/` and deploys GitHub Pages
+  (custom domain 3d-demo.cyphy.life, build_type=workflow); check locally: `npm run build && npx vite preview`
 
 ## Current state
 - 2026-11-23: created; scaffolded (5f0b78f); hotspots, panel, deep links, edit/idle modes, list view.
