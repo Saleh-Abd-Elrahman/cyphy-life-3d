@@ -80,9 +80,13 @@ darker outlines of the same hue, a colour legend by role (ONCE: Robot / Laborato
 RODEO: Robots / Laboratory sensors / Displays / Smart environment). The robots and props are ours: the site's setups
 and stories (`src/models.ts`, `src/stories.ts`), posed by the story itself at each step. Step times are found in the
 story by what happens (tray lifted, tray in, door half shut, ...) for ONCE, and from its keyframes for RODEO.
-Built in `diagrams/process.ts` only: the GPU server (under the desk), the 'plots' monitor, the gantry truss with OptiTrack
+Built in `diagrams/process.ts` only: the GPU server (on the floor left of the desk), the 'plots' monitor, RODEO's table and monitor, the gantry truss with OptiTrack
 cameras, projector, display and room camera, the projection mat and floor; drawn flat: the 'detection' and 'planned
 motion' screens and the room camera beside the ONCE bench, the MQTT link. Lines are vector; the fills are a 600 dpi image
 under them. Size: 88 mm wide, at most 50 mm tall (`FIG_MM`, `FIG_H_MM`); text 6 pt (5 pt on screens). Layout per figure
-(`layout`): ONCE has the main view over one row of 7 panels and no step marks in it; RODEO has the main view left of a
-3 × 2 grid, one outbound path (dock, object, iTrash) with markers 1-5 on it and 6 at the charger, the robot docked. `DIAGRAMS_ONLY=process npm run diagrams` renders just these two.
+(`layout`): ONCE has the main view over one row of 7 panels; RODEO has the main view left of a 3 × 2 grid, one outbound
+path (dock, object, iTrash) with markers 1-5 on it and 6 at the charger, the robot docked, the object drawn 2× size.
+No text in the main views (the legend names the roles). Rearranged for the figures only (`src/` unchanged): ONCE's cell
+(arm, microwave, tray) sits 0.4 m right (`CELL`) with the monitor and D415 at the desk's left end (`ONCE_AT`); RODEO's
+iTrash is turned a quarter turn, openings to the viewer, together with the robot parked at it (`binAt`, `PARK`), since
+the story's drop pose needs the robot at the bin's room end. `DIAGRAMS_ONLY=process npm run diagrams` renders just these two.

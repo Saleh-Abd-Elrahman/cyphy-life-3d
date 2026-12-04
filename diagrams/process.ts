@@ -31,7 +31,6 @@ const GAP = 0.8 * MM; // between step panels
 const BLOCK = 1.0 * MM; // between main view, steps and legend
 const FONT = 'Helvetica, Arial, sans-serif';
 const TXT = 6 * PT; // captions, labels, legend
-const SMALL = 5 * PT; // small labels on screens
 const SUP = 2.4; // depth sampling, px per unit (~600 dpi)
 const FILL_PX = 2.4; // fill image, px per unit (~600 dpi)
 const DPI = 600;
@@ -103,7 +102,10 @@ function monitor(x: number, y: number, z: number, a: number, w: number, h: numbe
 // ---------------------------------------------------------------------------------------------------
 // The setups' own parts, classified by role, and the story's moving parts at a time.
 
-async function staticItems(id: 'once' | 'rodeo', classify: (c: V3, top: number, g?: G) => Cat | null): Promise<Item[]> {
+/** Where a part goes in the figure: a transform, null to drop it, undefined to leave it in place. */
+type Place = (c: V3, cat: Cat, a: V3, b: V3) => THREE.Matrix4 | null | undefined;
+
+async function staticItems(id: 'once' | 'rodeo', classify: (c: V3, top: number, g?: G) => Cat | null, place: Place = () => undefined): Promise<Item[]> {
   const project = projects.find((p) => p.id === id)!;
   const parts = await finalParts(project.robot!, CAD_FILES);
   const out: Item[] = [];
@@ -112,38 +114,60 @@ async function staticItems(id: 'once' | 'rodeo', classify: (c: V3, top: number, 
     const of = (c: Cat) => byCat.get(c) ?? byCat.set(c, { solids: [], wires: [] }).get(c)!;
     for (const g of part.solids) {
       g.computeBoundingBox();
-      const cat = classify(g.boundingBox!.getCenter(V(0, 0, 0)), g.boundingBox!.max.y, g);
-      if (cat) of(cat).solids.push(plain(g));
+      const c = g.boundingBox!.getCenter(V(0, 0, 0));
+      const cat = classify(c, g.boundingBox!.max.y, g);
+      const M = cat && place(c, cat, g.boundingBox!.min, g.boundingBox!.max);
+      if (cat && M !== null) of(cat).solids.push(M ? plain(g).applyMatrix4(M) : plain(g));
     }
     for (let i = 0; i + 5 < part.wires.length; i += 6) {
       const a = V(0, 0, 0).fromArray(part.wires, i);
       const b = V(0, 0, 0).fromArray(part.wires, i + 3);
       if (id === 'rodeo' && (Math.min(a.z, b.z) < -0.42 || Math.max(a.y, b.y) < 0.05)) continue; // cables up the (undrawn) wall, coils on the floor
-      const cat = classify(a.clone().add(b).multiplyScalar(0.5), Math.max(a.y, b.y));
-      if (cat) of(cat).wires.push(...a.toArray(), ...b.toArray());
+      const c = a.clone().add(b).multiplyScalar(0.5);
+      const cat = classify(c, Math.max(a.y, b.y));
+      const M = cat && place(c, cat, a, b);
+      if (cat && M !== null) of(cat).wires.push(...(M ? [a.applyMatrix4(M), b.applyMatrix4(M)] : [a, b]).flatMap((p) => p.toArray()));
     }
     for (const [cat, { solids, wires }] of byCat) out.push({ cat, solids, wires, crease: part.crease ?? 30, outline: true });
   }
   return out;
 }
 
+// ONCE is rearranged for the figure (the site's setup is unchanged): the whole cell (arm, microwave, tray and
+// its tape, mini PC) moves right by CELL so the microwave stands at the desk's right end; the desk stays.
+const CELL = V(0.4, 0, 0);
+const ONCE_AT = {
+  d415: V(-0.55, 0, 0.3), // depth camera's tripod, left of the arm's base plate (was -0.7, 0.32)
+  miniPc: V(-0.35, 0, -0.3), // behind the arm (was -0.68, -0.32)
+  box: V(0.6, 0, 0.3), // control box, in front of the microwave (was 0.55, 0.25)
+};
+const by = (d: V3) => new THREE.Matrix4().makeTranslation(d.x, d.y, d.z);
 const onceStatic = () => staticItems('once', (c, top, g) => {
   if (g && sized(g, [[0.12, 0.12, 0.05]])) return 'compute'; // mini PC
   if (Math.hypot(c.x + 0.7, c.z - 0.32) < 0.1 && c.y > ONCE.top + 0.01) return 'sensor'; // depth camera (D415) on its tripod
   const o = oncePart(c, top);
-  return o === 'arm' ? 'robot' : o ? 'equipment' : null; // arm base; desk, microwave, control box
-});
-const rodeoStatic = () => staticItems('rodeo', (c, top, g) => {
+  return o === 'arm' ? 'robot' : o === 'controlbox' ? 'smart' : o ? 'equipment' : null; // 'smart' marks the control box here only
+}, (c, cat, a, b) => {
+  const top = ONCE.top;
+  if (Math.min(a.y, b.y) < top - 0.005 && !(Math.abs(c.x) <= 0.8 && Math.abs(c.z) <= 0.4 && Math.max(a.y, b.y) <= top + 0.001)) return null; // the control box's cable to the floor
+  if (cat === 'sensor') return by(ONCE_AT.d415.clone().sub(V(-0.7, 0, 0.32)));
+  if (cat === 'compute') return by(ONCE_AT.miniPc.clone().sub(V(-0.68, 0, -0.32)));
+  if (cat === 'smart') return by(ONCE_AT.box.clone().sub(V(0.55, 0, 0.25)));
+  if (cat === 'equipment' && Math.max(a.y, b.y) <= top + 0.0015 && a.y > top - 0.005) return c.x + CELL.x > 0.78 ? null : by(CELL); // tape (the line across falls off the edge)
+  if (cat === 'equipment' && Math.max(a.y, b.y) <= top + 0.001) return undefined; // the desk
+  return by(CELL); // arm base, microwave
+}).then((items) => items.map((i) => (i.cat === 'smart' ? { ...i, cat: 'equipment' as Cat } : i)));
+const rodeoStatic = (binAt: THREE.Matrix4) => staticItems('rodeo', (c, top, g) => {
   if (g && sized(g, [[0.09, 0.09, 0.012]])) return null; // wall sockets
   const o = stationPart(c, top);
   return o === 'charger' || o === 'bin' ? 'smart' : null; // no desk, chair or monitors
-});
+}, (c) => (stationPart(c, 0) === 'bin' ? binAt : undefined));
 
 const SIZES = { door: [[0.32, 0.26, 0.025]], dial: [[0.044, 0.044, 0.02]], tray: [[0.18, 0.18, 0.012]] };
 const onceRole = (g: G): Cat => (sized(g, SIZES.door) || sized(g, SIZES.dial) || sized(g, SIZES.tray) ? 'equipment' : 'robot');
 const rodeoRole = (g: G): Cat => (sized(g, CAN) ? 'equipment' : 'robot');
 
-function storyItems(story: Story, t: number, role: (g: G) => Cat): Item[] {
+function storyItems(story: Story, t: number, role: (g: G) => Cat, at?: THREE.Matrix4): Item[] {
   story.update(t);
   story.root.updateMatrixWorld(true);
   const shown = (o: THREE.Object3D | null): boolean => !o || (o.visible && shown(o.parent));
@@ -151,7 +175,7 @@ function storyItems(story: Story, t: number, role: (g: G) => Cat): Item[] {
   const out: Item[] = [];
   for (const piece of story.pieces) {
     if (piece.color !== undefined || piece.onTop || !shown(piece.node) || !piece.parts.solids.length) continue; // overlays (light, tokens, pulses)
-    const M = piece.node.matrixWorld;
+    const M = at ? at.clone().multiply(piece.node.matrixWorld) : piece.node.matrixWorld;
     const wires = piece.parts.wires.slice();
     for (let i = 0; i < wires.length; i += 3) p.fromArray(wires, i).applyMatrix4(M).toArray(wires, i);
     out.push({ cat: role(piece.parts.solids[0]), solids: piece.parts.solids.map((g) => plain(g).applyMatrix4(M)), wires, crease: piece.crease ?? 30, outline: true });
@@ -305,7 +329,7 @@ function flatMonitor(x: number, y: number, w: number, h: number, title: string, 
     `<rect x="${r1(x + b)}" y="${r1(y + b)}" width="${r1(w - 2 * b)}" height="${r1(h - 2 * b)}" fill="#ffffff" stroke="${c}" stroke-width="${r1(0.12 * MM)}"/>`,
     `<circle cx="${r1(x + w / 2)}" cy="${r1(y + h - b / 2)}" r="${r1(0.15 * MM)}" fill="${c}"/>`,
     inner(x + b, y + b, w - 2 * b, h - 2 * b),
-    label(title, x + w / 2, y - 0.6 * MM, c, { anchor: 'middle' }),
+    title ? label(title, x + w / 2, y - 0.6 * MM, c, { anchor: 'middle' }) : '',
   ].join('\n');
 }
 
@@ -362,7 +386,7 @@ type Figure = {
   dir: V3; // towards the viewer
   steps: Step[];
   style: MarkStyle;
-  scene: (t: number) => Item[];
+  scene: (t: number, main?: boolean) => Item[];
   mainT: number;
   /** Extra room round the fitted main view, metres: [top, right, bottom, left]; its height at most mainMaxH units. */
   mainPad: [number, number, number, number];
@@ -387,7 +411,7 @@ async function figure(renderer: THREE.WebGLRenderer, f: Figure) {
   const lineH = 1.1 * TXT;
 
   // Main view: fitted to everything but the floor and its grid, padded.
-  const mainItems = f.scene(f.mainT);
+  const mainItems = f.scene(f.mainT, true);
   const mainCam = viewAt(f.dir, V(0, 0, 0), 1, 1);
   const fr = fit(mainCam, mainItems.filter((i) => i.cat !== 'room' && i.cat !== 'grid').flatMap((i) => i.solids), 0);
   const [pt, pr, pb, pl] = f.mainPad;
@@ -470,10 +494,11 @@ async function onceFigure(renderer: THREE.WebGLRenderer) {
   const fixed = await onceStatic();
   const dir = V(-0.4, 0.62, 1).normalize();
   const face = Math.atan2(dir.x, dir.z); // turn a +z-facing prop towards the viewer
-  const SERVER = V(-0.3, 0, 0.05); // under the desk (the figure is small)
+  const SERVER = V(-1.2, 0, 0.05); // on the floor left of the desk
   const server = gpuServer(SERVER.x, SERVER.z, face * 0.6);
-  const plots = monitor(0.64, top, -0.06, face * 0.9, 0.36, 0.24);
-  const scene = (t: number) => [...fixed, server, plots.item, ...storyItems(story, t, onceRole)];
+  const plots = monitor(-0.6, top, -0.24, face * 0.9, 0.32, 0.22); // the desk's left end, by the arm
+  const cell = by(CELL);
+  const scene = (t: number) => [...fixed, server, plots.item, ...storyItems(story, t, onceRole, cell)];
 
   // The steps' times, found in the story by what it does (tray lifted, tray in, door half shut, ...).
   const P = story.period!;
@@ -499,7 +524,7 @@ async function onceFigure(renderer: THREE.WebGLRenderer) {
   const t6 = find(t5, 'remove tray', (s) => s.tray.x < ONCE.oven.x - 0.17);
   const t7 = find(t6, 'return to table', (s) => flat(s.tray, ONCE.tray) < 0.005 && s.tray.y < top + 0.005);
   const path = (t0: number, t1_: number, what: 'tray' | 'g', lift = 0) =>
-    samples.filter((s) => s.t >= t0 && s.t <= t1_).map((s) => s[what].clone().add(V(0, lift, 0)));
+    samples.filter((s) => s.t >= t0 && s.t <= t1_).map((s) => s[what].clone().add(V(0, lift, 0)).add(CELL));
   const trayMid = (v: V3) => v.clone().add(V(0, 0.03, 0)); // the tray's bowl, not its base
 
   // Per step: the motion as an arrow in panel units (the tray's or the gripper's path, the dial's turn).
@@ -509,41 +534,29 @@ async function onceFigure(renderer: THREE.WebGLRenderer) {
     (to, w) => arrow(path(t2 - 0.9, t2, 'tray').map(trayMid).map(to), STEP, w),
     (to, w) => arrow(path(t3 - 0.45, t3 + 0.45, 'g').map(to), STEP, w),
     (to, w) => {
-      const [cx, cy] = to(ONCE.dial);
+      const [cx, cy] = to(ONCE.dial.clone().add(CELL));
       return arcArrow(cx, cy, 1.3 * MM, -2.6, 0.4, STEP, w); // clockwise, as the timer winds up
     },
     (to, w) => arrow(path(t5 - 0.45, t5 + 0.45, 'g').map(to), STEP, w),
     (to, w) => arrow(path(t6 - 0.35, t6 + 0.4, 'tray').map(trayMid).map(to), STEP, w),
     (to, w) => arrow(path(t7 - 0.8, t7, 'tray').map(trayMid).map(to), STEP, w),
   ];
-  const centre = V(-0.18, top + 0.26, -0.02);
+  const centre = V(-0.18, top + 0.26, -0.02).add(CELL);
   const texts = ['Pick up tray', 'Place in microwave', 'Close door', 'Turn timer', 'Open door', 'Remove tray', 'Return to table'];
   const times = [t1, t2, t3, t4, t5, t6, t7];
   const steps: Step[] = texts.map((text, i) => ({ text, t: times[i], centre, half: 0.5, marks: (to) => moves[i](to, W) }));
 
-  // Main view: no step marks (the strip carries the steps); labels, the MQTT link, the screens and the room camera.
-  const serverSide = SERVER.clone().add(V(-0.25, 0.45, 0.15)); // its left face, clear of the desk top
-  const miniPc = V(-0.68, top + 0.05, -0.32);
+  // Main view: no step marks (the strip carries the steps) and no text; the MQTT link, the screens and the room camera.
+  const serverSide = SERVER.clone().add(V(0.2, 0.5, 0.2)); // its right face
+  const miniPc = ONCE_AT.miniPc.clone().setY(top + 0.05);
   const mainMarks = (to: (v: V3) => P2, Wd: number, H: number) => {
     const out: string[] = [];
-    // Labels: (world point, dx, dy in mm, role, text, anchor).
-    const tags: [V3, number, number, Cat, string, string][] = [
-      [SERVER.clone().add(V(-0.25, 0.12, 0.3)), -2.6, 0, 'compute', 'GPU server', 'end'],
-      [miniPc, -0.4, -1.6, 'compute', 'mini PC', 'end'],
-      [V(-0.655, top + 0.3, 0.32), 1.2, 5.4, 'sensor', 'D415', 'start'],
-      [plots.corners[1], 0.6, 1.6, 'display', 'plots', 'start'],
-    ];
-    for (const [v, dx, dy, cat, text, anchor] of tags) {
-      const [x, y] = to(v);
-      out.push(label(text, x + dx * MM, y + dy * MM, INK[cat], { anchor }));
-    }
     // MQTT: a dashed arc from the GPU server to the mini PC.
     const [ax, ay] = to(serverSide);
-    const [bx, by] = to(miniPc);
-    const mx = Math.min(ax, bx) - 4 * MM;
-    const my = (ay + by) / 2;
-    out.push(`<path d="M${r1(ax)} ${r1(ay)}Q${r1(mx)} ${r1(my)} ${r1(bx)} ${r1(by)}" fill="none" stroke="${INK.compute}" stroke-width="${r1(0.18 * MM)}" stroke-dasharray="${r1(0.6 * MM)} ${r1(0.45 * MM)}"/>`);
-    out.push(label('MQTT', (ax + bx) / 4 + mx / 2 - 0.6 * MM, my + 0.7 * MM, INK.compute, { anchor: 'end' }));
+    const [bx, by_] = to(miniPc);
+    const mx = (ax + bx) / 2 - 3 * MM;
+    const my = Math.min(ay, by_) - 2 * MM;
+    out.push(`<path d="M${r1(ax)} ${r1(ay)}Q${r1(mx)} ${r1(my)} ${r1(bx)} ${r1(by_)}" fill="none" stroke="${INK.compute}" stroke-width="${r1(0.18 * MM)}" stroke-dasharray="${r1(0.6 * MM)} ${r1(0.45 * MM)}"/>`);
     // What the plots monitor shows: two curves and a list of steps with ticks.
     const sc = onScreen(plots.corners.map(to));
     const curve = (k: number) => pts(Array.from({ length: 21 }, (_, i) => sc(0.06 + (0.5 * i) / 20, 0.5 + 0.28 * Math.sin(i / 3 + k) * (0.6 + k * 0.3) - 0.1 * k)));
@@ -556,16 +569,15 @@ async function onceFigure(renderer: THREE.WebGLRenderer) {
     // The two screens and the room camera, flat, either side of the bench as in his figure.
     const sw = 17 * MM;
     const sh = 11 * MM;
-    const sy = 3 * MM;
-    out.push(flatMonitor(0.6 * MM, sy, sw, sh, 'detection', (x, y, w, h) => {
+    const sy = 0.6 * MM;
+    out.push(flatMonitor(0.6 * MM, sy, sw, sh, '', (x, y, w, h) => {
       const q = (u: number, v: number): P2 => [x + u * w, y + v * h];
       return `<g fill="none" stroke="${INK.display}" stroke-width="${r1(0.12 * MM)}"><polyline points="${pts([q(0.05, 0.8), q(0.3, 0.45), q(0.95, 0.45)])}"/>`
         + `<polygon points="${pts([q(0.3, 0.62), q(0.52, 0.62), q(0.6, 0.78), q(0.36, 0.78)])}" fill="${FILL.display}"/>`
         + `<rect x="${r1(q(0.26, 0)[0])}" y="${r1(q(0, 0.54)[1])}" width="${r1(0.38 * w)}" height="${r1(0.3 * h)}" stroke-dasharray="${r1(0.4 * MM)} ${r1(0.25 * MM)}"/>`
-        + `<polyline points="${pts([q(0.72, 0.62), q(0.72, 0.3), q(0.88, 0.3), q(0.88, 0.62)])}"/></g>`
-        + label('tray', q(0.45, 0.5)[0], q(0, 0.4)[1], INK.display, { size: SMALL, anchor: 'middle' });
+        + `<polyline points="${pts([q(0.72, 0.62), q(0.72, 0.3), q(0.88, 0.3), q(0.88, 0.62)])}"/></g>`;
     }));
-    out.push(flatMonitor(Wd - sw - 0.6 * MM, sy, sw, sh, 'planned motion', (x, y, w, h) => {
+    out.push(flatMonitor(Wd - sw - 0.6 * MM, sy, sw, sh, '', (x, y, w, h) => {
       const q = (u: number, v: number): P2 => [x + u * w, y + v * h];
       const arm = [q(0.2, 0.85), q(0.25, 0.42), q(0.5, 0.25), q(0.62, 0.4)];
       const plan = [q(0.62, 0.4), q(0.7, 0.3), q(0.8, 0.32), q(0.87, 0.45), q(0.9, 0.62)];
@@ -573,7 +585,7 @@ async function onceFigure(renderer: THREE.WebGLRenderer) {
         + `<polyline points="${pts(plan)}" stroke-dasharray="${r1(0.35 * MM)} ${r1(0.3 * MM)}" stroke-width="${r1(0.12 * MM)}"/></g>`
         + [...arm, ...plan.slice(1)].map(([cx, cy], k) => `<circle cx="${r1(cx)}" cy="${r1(cy)}" r="${r1(0.4 * MM)}" fill="${k < arm.length ? INK.display : '#ffffff'}" stroke="${INK.display}" stroke-width="${r1(0.12 * MM)}"/>`).join('');
     }));
-    out.push(roomCamera(Wd - 0.6 * MM - sw / 2, sy + sh + 2.5 * MM, 0.5));
+    out.push(roomCamera(Wd - 0.6 * MM - sw / 2, sy + sh + 2 * MM, 0.5));
     void H;
     return out.join('\n');
   };
@@ -585,7 +597,7 @@ async function onceFigure(renderer: THREE.WebGLRenderer) {
   });
 }
 
-/** His room camera: a small CCTV camera on a wall bracket, labelled, drawn flat (top centre). */
+/** His room camera: a small CCTV camera on a wall bracket, drawn flat. */
 function roomCamera(cx: number, y: number, k = 1) {
   const c = INK.sensor;
   const f = FILL.sensor;
@@ -598,7 +610,6 @@ function roomCamera(cx: number, y: number, k = 1) {
     `<rect x="${r1(cx - 3.5 * u)}" y="${r1(y + 8.5 * u)}" width="${r1(7 * u)}" height="${r1(1.6 * u)}"/>`, // lens hood
     `<circle cx="${r1(cx + 2.8 * u)}" cy="${r1(y + 6.25 * u)}" r="${r1(0.8 * u)}" fill="#ffffff"/>`,
     '</g>',
-    label('room camera', cx, y + 10.1 * u + 0.6 * MM + 0.72 * TXT, c, { anchor: 'middle' }),
   ].join('\n');
 }
 
@@ -650,9 +661,20 @@ function primeCamera(x: number, y: number, z: number, aim: V3): G[] {
 async function rodeoFigure(renderer: THREE.WebGLRenderer) {
   const project = projects.find((p) => p.id === 'rodeo')!;
   const story = (await buildStory(project.robot!, CAD_FILES))!;
-  const fixed = await rodeoStatic();
   const dir = V(0.32, 0.72, 1).normalize();
-  const { dock, item: can, slot, charger } = RODEO;
+  const { item: can, slot, charger } = RODEO;
+
+  // The iTrash turned a quarter turn (its openings to the viewer) for the figure, with the robot parked at it:
+  // the story's drop pose needs the robot at the bin's room end, so bin and parked robot turn as one, about the
+  // robot's spot, which moves from AT_BIN (the story's) to PARK, right of the bin. The site's setup is unchanged.
+  story.update(5.0);
+  const r0 = story.root.userData.rodeo.robot.matrix as THREE.Matrix4;
+  const AT_BIN = V(0, 0, 0).setFromMatrixPosition(r0).setY(0);
+  const PARK = V(2.25, 0, 0.3);
+  const binAt = by(PARK).multiply(new THREE.Matrix4().makeRotationY(Math.PI / 2)).multiply(by(AT_BIN.clone().negate()));
+  const PARKED = [4.8, 6.0]; // the story's time at the bin
+  const parked = (t: number) => t >= PARKED[0] - 1e-6 && t <= PARKED[1] + 1e-6;
+  const fixed = await rodeoStatic(binAt);
 
   // The lab around the station (built here): a gantry truss with OptiTrack cameras, a projector and a big display
   // hung from it, a room camera on its tower, a projection mat on the floor, the floor with a 0.5 m grid.
@@ -669,10 +691,10 @@ async function rodeoFigure(renderer: THREE.WebGLRenderer) {
   const scrCorners = [V(scr.x - scr.w / 2 + 0.03, scr.y + scr.h - 0.03, scr.z + 0.026), V(scr.x + scr.w / 2 - 0.03, scr.y + scr.h - 0.03, scr.z + 0.026), V(scr.x - scr.w / 2 + 0.03, scr.y + 0.03, scr.z + 0.026)];
   const roomCam = [box(0.1, 0.03, 0.06, GX0 + 0.17, 1.92, GZ + 0.05), new THREE.BoxGeometry(0.08, 0.08, 0.16).lookAt(aim.clone().sub(V(GX0 + 0.25, 1.85, GZ + 0.12)).normalize()).translate(GX0 + 0.26, 1.85, GZ + 0.13)];
   const MAT = { x0: -1.85, x1: 1.75, z0: 0.78, z1: 2.15 };
-  const floor = box(4.9, 0.01, 3.6, 0, -0.012, 0.75);
+  const floor = box(5.4, 0.01, 3.6, 0.25, -0.012, 0.75); // to x 2.95: the parked robot stands right of the bin
   const grid: number[] = [];
-  for (let x = -2.4; x <= 2.41; x += 0.5) grid.push(x, 0.001, -1.05, x, 0.001, 2.55);
-  for (let z = -1.0; z <= 2.51; z += 0.5) grid.push(-2.45, 0.001, z, 2.45, 0.001, z);
+  for (let x = -2.4; x <= 2.91; x += 0.5) grid.push(x, 0.001, -1.05, x, 0.001, 2.55);
+  for (let z = -1.0; z <= 2.51; z += 0.5) grid.push(-2.45, 0.001, z, 2.95, 0.001, z);
   const lab: Item[] = [
     { cat: 'room', solids: [floor], wires: [], crease: 30, outline: false },
     { cat: 'grid', solids: [], wires: grid, crease: 30, outline: false },
@@ -683,7 +705,22 @@ async function rodeoFigure(renderer: THREE.WebGLRenderer) {
     item('display', display),
     item('sensor', roomCam),
   ];
-  const scene = (t: number) => [...lab, ...fixed, ...storyItems(story, t, rodeoRole)];
+  // A table with a monitor under the hanging display, in the middle.
+  const TB = { x: scr.x, z: -0.45, w: 1.2, d: 0.6, h: 0.74 };
+  const legs = [-1, 1].flatMap((sx) => [-1, 1].map((sz) => box(0.04, TB.h - 0.03, 0.04, TB.x + sx * (TB.w / 2 - 0.05), 0, TB.z + sz * (TB.d / 2 - 0.05))));
+  lab.push(item('equipment', [box(TB.w, 0.03, TB.d, TB.x, TB.h - 0.03, TB.z), ...legs]));
+  const desk = monitor(TB.x, TB.h, TB.z - 0.08, Math.atan2(dir.x, dir.z) * 0.5, 0.5, 0.3);
+  lab.push(desk.item);
+  const scene = (t: number, main = false) => {
+    const moving = storyItems(story, t, rodeoRole, parked(t) ? binAt : undefined);
+    // The object, drawn twice its size in the main view so it reads at this scale.
+    const big = (i: Item) => {
+      if (!main || i.cat !== 'equipment') return i;
+      const M = by(can).multiply(new THREE.Matrix4().makeScale(2, 2, 2)).multiply(by(can.clone().negate()));
+      return { ...i, solids: i.solids.map((g) => g.clone().applyMatrix4(M)), wires: i.wires.slice() };
+    };
+    return [...lab, ...fixed, ...moving.map(big)];
+  };
 
   // Where the robot and the can are at a time (the story's own state).
   const state = (t: number) => {
@@ -691,7 +728,9 @@ async function rodeoFigure(renderer: THREE.WebGLRenderer) {
     story.root.updateMatrixWorld(true);
     const r = story.root.userData.rodeo;
     const can3 = story.pieces.find((p) => sized(p.parts.solids[0], CAN))!.node.position.clone();
-    return { robot: V(0, 0, 0).setFromMatrixPosition(r.robot.matrix).setY(0.01), can: can3 };
+    const robot = V(0, 0, 0).setFromMatrixPosition(r.robot.matrix);
+    if (parked(t)) [robot, can3].forEach((v) => v.applyMatrix4(binAt));
+    return { robot: robot.setY(0.01), can: can3 };
   };
   const route = (t0: number, t1: number, shift = V(0, 0, 0)) => {
     const p: V3[] = [];
@@ -700,7 +739,11 @@ async function rodeoFigure(renderer: THREE.WebGLRenderer) {
   };
   const back = V(-0.16, 0, 0.16); // the drive home is drawn beside the drive out (it runs on the same lane)
   // The webcam under the iTrash's hood (src/models.ts floorItrash, in the station's frame).
-  const webcam = V(1.225 - 0.135, 0.352, 0.24 - 0.55);
+  const webcam = V(1.225 - 0.135, 0.352, 0.24 - 0.55).applyMatrix4(binAt);
+  const slotAt = slot.clone().applyMatrix4(binAt);
+  // The drive to the bin: the story's lane to the bin's old place, on along the lane and in to PARK.
+  const lane = state(4.4).robot;
+  const toBin = (t0: number) => [...route(t0, 4.4), V(PARK.x, 0.01, lane.z), PARK.clone().setY(0.01)];
   const T = { drive: 1.0, pick: 2.2, toBin: 4.0, scan: 5.15, drop: 5.72, home: 8.6 };
   const scanCone = (to: (v: V3) => P2) => {
     // Widened on screen (the hood camera is nearly in line with the can from here), the can ringed.
@@ -723,11 +766,11 @@ async function rodeoFigure(renderer: THREE.WebGLRenderer) {
       text: 'Pick up object', t: T.pick, centre: V(-0.9, 0.35, 1.2), half: 0.85,
       marks: (to) => arrow([state(2.2).can, state(2.75).can].map(to), STEP, W),
     },
-    { text: 'Drive to iTrash', t: T.toBin, centre: V(0.15, 0.35, 1.35), half: 1.25, marks: (to) => routeArrow(route(2.7, 4.8), to, W) },
-    { text: 'Scan object', t: T.scan, centre: V(1.15, 0.4, 0.8), half: 0.8, marks: (to) => scanCone(to) },
+    { text: 'Drive to iTrash', t: T.toBin, centre: V(0.8, 0.3, 0.85), half: 1.5, marks: (to) => routeArrow(toBin(3.6), to, W) },
+    { text: 'Scan object', t: T.scan, centre: V(1.85, 0.4, 0.35), half: 0.9, marks: (to) => scanCone(to) },
     {
-      text: 'Drop in bin', t: T.drop, centre: V(1.15, 0.4, 0.8), half: 0.8,
-      marks: (to) => arrow([state(5.6).can.add(V(0, 0.08, 0)), slot.clone().add(V(0, -0.02, 0))].map(to), STEP, W),
+      text: 'Drop in bin', t: T.drop, centre: V(1.85, 0.4, 0.35), half: 0.9,
+      marks: (to) => arrow([state(5.6).can.add(V(0, 0.08, 0)), slotAt.clone().add(V(0, -0.02, 0))].map(to), STEP, W),
     },
     {
       text: 'Drive home, charge', t: T.home, centre: V(-1.0, 0.45, 0.4), half: 1.0,
@@ -741,9 +784,8 @@ async function rodeoFigure(renderer: THREE.WebGLRenderer) {
   const mainMarks = (to: (v: V3) => P2) => {
     const out: string[] = [];
     // One path, one way: dock, object, iTrash (the drive home retraces it; step 6 sits at the charger).
-    const path = route(0, 4.8).map(to);
-    out.push(routeArrow(route(0, 4.8), to, 0.3 * MM), heads(path, ROUTE, 0.9 * MM, 9 * MM, 5 * MM));
-    out.push(scanCone(to));
+    const path = toBin(0).map(to);
+    out.push(routeArrow(toBin(0), to, 0.3 * MM), heads(path, ROUTE, 0.9 * MM, 9 * MM, 5 * MM));
     // Step markers on the path, where each step happens; 4 and 5 side by side at the iTrash, 6 at the charger.
     /** The point halfway along a screen path. */
     const midway = (p: P2[]): P2 => {
@@ -755,32 +797,19 @@ async function rodeoFigure(renderer: THREE.WebGLRenderer) {
       }
       return p[p.length - 1];
     };
-    const [sx, sy] = to(state(T.scan).can);
+    const [wx, wy] = to(webcam);
+    const [sx, sy] = to(slotAt);
     const [cx, cy] = to(charger.clone().setY(0.1));
-    const spots: P2[] = [midway(route(0, 1.4).map(to)), to(can.clone().setY(0.03)), midway(route(2.7, 4.8).map(to)), [sx - 2.6 * MM, sy - 1.6 * MM], [sx + 0.2 * MM, sy - 3.4 * MM], [cx + 3.6 * MM, cy - 0.6 * MM]];
+    const [ox, oy] = to(can.clone().setY(0.03));
+    const spots: P2[] = [midway(route(0, 1.4).map(to)), [ox - 2.4 * MM, oy + 0.4 * MM], midway(toBin(3.0).map(to)), [wx, wy - 3.2 * MM], [sx + 0.4 * MM, sy - 3.4 * MM], [cx + 3.6 * MM, cy - 0.6 * MM]];
     spots.forEach(([x, y], i) => out.push(marker(i + 1, x, y, 1.2 * MM, 'open')));
     out.push(bolt(cx + 5.6 * MM, cy - 0.6 * MM, 1.1 * MM));
-    // Labels.
-    const tags: [V3, number, number, Cat, string, string][] = [
-      [V(-1.2, GY + 0.25, GZ), 0, -1, 'sensor', 'OptiTrack', 'middle'],
-      [V(0.56, GY - 0.25, GZ + 0.02), 0.6, 2.4, 'display', 'projector', 'start'],
-      [V(scr.x, scr.y, scr.z), 0, 2.6, 'display', 'display', 'middle'],
-      [V(GX0 + 0.26, 1.85, GZ + 0.13), 1.6, 2.2, 'sensor', 'room camera', 'start'],
-      [V(MAT.x0 + 0.3, 0, MAT.z1), -0.5, 2.6, 'display', 'projection mat', 'start'],
-      [V(1.25, 0.55, -0.2), 0.8, -1, 'smart', 'iTrash', 'start'],
-      [V(charger.x, 0.56, charger.z), -1, -1, 'smart', 'charger', 'end'],
-    ];
-    for (const [v, dx, dy, cat, text, anchor] of tags) {
-      const [x, y] = to(v);
-      out.push(label(text, x + dx * MM, y + dy * MM, INK[cat], { anchor }));
-    }
     // What the big display shows: the floor plan with the route.
     const sc = onScreen(scrCorners.map(to));
     out.push(`<g fill="none" stroke="${INK.display}" stroke-width="${r1(0.1 * MM)}"><polygon points="${pts([sc(0.05, 0.1), sc(0.6, 0.1), sc(0.6, 0.9), sc(0.05, 0.9)])}"/>`
       + `<polyline points="${pts([sc(0.12, 0.25), sc(0.12, 0.6), sc(0.3, 0.75), sc(0.52, 0.75), sc(0.52, 0.3)])}" stroke-dasharray="${r1(0.25 * MM)} ${r1(0.2 * MM)}"/>`
       + [0.15, 0.35, 0.55].map((v) => `<polygon points="${pts([sc(0.68, v), sc(0.95, v), sc(0.95, v + 0.15), sc(0.68, v + 0.15)])}" fill="${FILL.display}"/>`).join('')
       + '</g>');
-    void dock;
     return out.join('\n');
   };
 
