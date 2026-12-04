@@ -1,7 +1,7 @@
 // Runs in the browser (diagrams/diagram.html, opened by diagrams/render.mjs: `npm run diagrams`).
 // Two labelled, static line drawings of the lab from the site's own scene code: an isometric view
 // (the site's default angle) and a top-down plan. Only these objects are drawn: the room shell (faint),
-// the OptiTrack truss and cameras, the LED strip, and two setups' objects (mobile robot, wireless
+// the OptiTrack truss and cameras, an LED strip along the truss's top (diagram only), and two setups' objects (mobile robot, wireless
 // charger, floor bin, desks, monitors, chair; microwave, robot arm, control box). Coloured by object type.
 //
 // How (as scripts/icons/render.ts): the scene's depth is rendered from an orthographic camera; every
@@ -103,7 +103,6 @@ const sized = (g: THREE.BufferGeometry, dims: number[][]) => {
   return dims.some((d) => d.every((x, i) => Math.abs(x - s[i]) < 0.002));
 };
 const SCREENS = [[0.54, 0.33, 0.025], [0.2, 0.16, 0.012], [0.2, 0.05, 0.03]]; // monitor panel, stand foot, neck
-const LED = [[0.92, 0.016, 0.016]]; // the LED strip along the cabinet's front (the cabinet is not drawn)
 const CAN = [[0.12, 0.066, 0.066]]; // the can the robot picks up (not drawn)
 const TRAY = [[0.18, 0.18, 0.012]]; // the microwave tray (not drawn)
 const DOOR = [[0.32, 0.26, 0.025]];
@@ -136,6 +135,23 @@ function oncePart(c: THREE.Vector3, top: number): Cat | null {
 // ---------------------------------------------------------------------------------------------------
 // The scene, in world coordinates.
 
+// Diagram-only LED strip (not in the site's scene): along the inner face of the truss's outer top chords.
+const TRUSS = { x: [-7.55, 1.15], z: [-7.9, 2.0], top: 2.45 + 0.25 }; // src/models.ts optitrackRig: X, Z, Y + S
+const LED_IN = 0.125 + 0.03; // half the truss section, plus a gap so it sits inside the chord
+const LED_T = 0.04; // strip cross-section, drawn a little thick so it reads at this scale
+const LED_Y = TRUSS.top - LED_T / 2;
+function ledStrip(): THREE.BufferGeometry[] {
+  const [x0, x1] = [TRUSS.x[0] + LED_IN, TRUSS.x[1] - LED_IN];
+  const [z0, z1] = [TRUSS.z[0] + LED_IN, TRUSS.z[1] - LED_IN];
+  const bar = (sx: number, sz: number, x: number, z: number) => new THREE.BoxGeometry(sx, LED_T, sz).translate(x, LED_Y, z);
+  return [
+    bar(x1 - x0, LED_T, (x0 + x1) / 2, z0),
+    bar(x1 - x0, LED_T, (x0 + x1) / 2, z1),
+    bar(LED_T, z1 - z0, x0, (z0 + z1) / 2),
+    bar(LED_T, z1 - z0, x1, (z0 + z1) / 2),
+  ];
+}
+
 const projects = (projectsData as Project[]).filter((p) => p.robot);
 const frameOf = (id: string) => {
   const r = projects.find((p) => p.id === id)!.robot!;
@@ -153,6 +169,7 @@ async function buildScene() {
     const camera = p.solids.length === 3 && !p.wires.length; // clamp, body, IR ring (beams: 4 rods, towers: 5)
     items.push({ cat: camera ? 'camera' : 'truss', solids: p.solids, wires: p.wires, crease: 30, outline: true });
   }
+  items.push({ cat: 'led', solids: ledStrip(), wires: [], crease: 30, outline: true });
 
   const v = new THREE.Vector3();
   const moved = (wires: number[], M: THREE.Matrix4) => {
@@ -162,12 +179,11 @@ async function buildScene() {
   };
   let robot: THREE.BufferGeometry | null = null;
   let arm: THREE.BufferGeometry[] = [];
-  for (const id of ['itrash', 'rodeo', 'once']) {
+  for (const id of ['rodeo', 'once']) {
     const project = projects.find((p) => p.id === id)!;
     const M = frameOf(id);
     const parts = await finalParts(project.robot!, CAD_FILES); // first: building the model sets the story anchors
     const which = (g: THREE.BufferGeometry): Cat | null => {
-      if (id === 'itrash') return sized(g, LED) ? 'led' : null;
       g.computeBoundingBox();
       if (id === 'rodeo') return sized(g, SCREENS) ? 'display' : stationPart(centre(g), g.boundingBox!.max.y);
       return oncePart(centre(g), g.boundingBox!.max.y);
@@ -175,7 +191,7 @@ async function buildScene() {
     const wireCat = (a: THREE.Vector3, b: THREE.Vector3): Cat | null => {
       const c = a.clone().add(b).multiplyScalar(0.5);
       const top = Math.max(a.y, b.y);
-      return id === 'rodeo' ? stationPart(c, top) : id === 'once' ? oncePart(c, top) : null;
+      return id === 'rodeo' ? stationPart(c, top) : oncePart(c, top);
     };
     for (const part of parts) {
       for (const cat of CATS) {
@@ -189,7 +205,6 @@ async function buildScene() {
         if (solids.length || wires.length) items.push({ cat, solids, wires: moved(wires, M), crease: part.crease ?? 30, outline: true });
       }
     }
-    if (id === 'itrash') continue;
     // The story's hardware at its key frame. Overlays (pulses, signs, light, battery marks) carry a colour.
     const story = await buildStory(project.robot!, CAD_FILES);
     if (!story) continue;
@@ -245,7 +260,7 @@ function labels(scene: Awaited<ReturnType<typeof buildScene>>): Label[] {
   return [
     { text: 'OptiTrack truss', cat: 'truss', at: new THREE.Vector3(0.4, 2.724, 2.125) }, // front beam, top chord
     { text: 'OptiTrack camera (1 of 16)', cat: 'camera', at: new THREE.Vector3(xMid, 2.35, ARENA.z0 + 0.6 * (ARENA.z1 - ARENA.z0)) }, // on the middle beam
-    { text: 'LED strip', cat: 'led', at: new THREE.Vector3(0, 0.831, 0.255).applyMatrix4(frameOf('itrash')) },
+    { text: 'LED strip (along the truss)', cat: 'led', at: new THREE.Vector3(TRUSS.x[1] - LED_IN, LED_Y, -3) }, // right side
     { text: 'Monitors', cat: 'display', at: r(0.28, RODEO.top + 0.46, -0.27) },
     { text: 'Mobile robot with arm', cat: 'robot', at: topOf(scene.robot) },
     { text: 'Wireless charger', cat: 'equipment', at: r(RODEO.charger.x, 0.56, -0.28) },

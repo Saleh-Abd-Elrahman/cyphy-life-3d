@@ -27,7 +27,8 @@ If a label has nothing to point at, the run fails and writes nothing.
 
 Only these objects, coloured by type:
 - **OptiTrack:** the truss (drawn see-through) and its 16 cameras.
-- **LED strip:** the strip only. In the model it sits on a cabinet at the far wall, and the cabinet isn't drawn.
+- **LED strip:** drawn in the diagram only (the site's scene has none here): a ring along the inner face of the truss's
+  four outer top chords. The site's cabinet strip (iTrash) isn't drawn.
 - **Displays:** the two monitors.
 - **Robots:** the mobile robot with its arm, and the robot arm by the microwave.
 - **Furniture and equipment:** the wireless charger, the floor waste bin, two desks, the office chair, the
