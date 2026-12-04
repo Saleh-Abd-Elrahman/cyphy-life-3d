@@ -1,41 +1,42 @@
 // Runs in the browser (diagrams/diagram.html, opened by diagrams/render.mjs: `npm run diagrams`).
 // Two labelled, static line drawings of the lab from the site's own scene code: an isometric view
-// (the site's default angle) and a top-down plan. Highlighted: the OptiTrack truss and cameras, the
-// LED strip, the monitors, RODEO's setup and ONCE's setup; the room and other projects are faint.
+// (the site's default angle) and a top-down plan. Only these objects are drawn: the room shell (faint),
+// the OptiTrack truss and cameras, the LED strip, and two setups' objects (mobile robot, wireless
+// charger, floor bin, desks, monitors, chair; microwave, robot arm, control box). Coloured by object type.
 //
 // How (as scripts/icons/render.ts): the scene's depth is rendered from an orthographic camera; every
 // candidate line (crease edges, wires, silhouettes) is sampled along its length against that depth and
 // only the visible stretches are written as SVG paths. The truss is see-through (it hides nothing but
 // its own back lines), as on the site. Each label's leader snaps to the nearest visible pixel of its
-// own category near a hint point on the object; if there is none the render fails.
+// own type near a hint point on the object; if there is none the render fails.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import projectsData from '../src/projects.json';
 import { CAD_FILES, finalParts } from '../src/robots';
 import { buildStory } from '../src/stories';
-import { ALFRED, ONCE, RODEO, optitrackRig } from '../src/models';
-import { ARENA, buildRoom } from '../src/room';
+import { ONCE, RODEO, optitrackRig } from '../src/models';
+import { ARENA, boxGeometry, buildRoom, glass, walls } from '../src/room';
 import type { Project } from '../src/ui';
 
-type Cat = 'context' | 'truss' | 'camera' | 'led' | 'screen' | 'rodeo' | 'once';
-const CATS: Cat[] = ['context', 'truss', 'camera', 'led', 'screen', 'rodeo', 'once'];
+// Object types; truss and camera share a colour but differ in what hides them.
+type Cat = 'room' | 'truss' | 'camera' | 'led' | 'display' | 'robot' | 'equipment';
+const CATS: Cat[] = ['room', 'truss', 'camera', 'led', 'display', 'robot', 'equipment'];
 const COLOR: Record<Cat, string> = {
-  context: '#333333',
-  truss: '#5b8fd6',
-  camera: '#1769d1', // the site's highlight blue
+  room: '#333333',
+  truss: '#1769d1', // the site's highlight blue
+  camera: '#1769d1',
   led: '#d98a00',
-  screen: '#7b3fc4',
-  rodeo: '#c8323c',
-  once: '#1f8a70',
+  display: '#7b3fc4',
+  robot: '#c8323c',
+  equipment: '#1f8a70',
 };
 const LEGEND: [Cat, string][] = [
-  ['truss', 'OptiTrack truss (see-through)'],
-  ['camera', 'OptiTrack cameras (16)'],
+  ['camera', 'OptiTrack (truss and cameras)'],
   ['led', 'LED strip'],
-  ['screen', 'Monitors'],
-  ['rodeo', 'RODEO setup'],
-  ['once', 'ONCE setup'],
-  ['context', 'Room and other projects'],
+  ['display', 'Displays'],
+  ['robot', 'Robots'],
+  ['equipment', 'Furniture and equipment'],
+  ['room', 'Room'],
 ];
 
 // Layout, in SVG user units (PNG_W / TOTAL_W px per unit).
@@ -49,7 +50,7 @@ const PNG_W = 4250;
 const DEPTH_EPS = 0.004; // metres a line may sit behind the surface and still count as visible
 const ISO_AZIMUTH = Math.PI / 4;
 const ISO_POLAR = Math.acos(1 / Math.sqrt(3));
-const WIDTH = { context: [0.45, 0.7], truss: [0.45, 0.7], other: [0.75, 1.3] }; // [creases, outline]
+const WIDTH = { room: [0.45, 0.7], truss: [0.4, 0.6], other: [0.75, 1.3] }; // [creases, outline]
 
 type Seg = [THREE.Vector3, THREE.Vector3];
 type Item = { cat: Cat; solids: THREE.BufferGeometry[]; wires: number[]; crease: number; outline: boolean };
@@ -101,8 +102,36 @@ const sized = (g: THREE.BufferGeometry, dims: number[][]) => {
   const s = sorted(g);
   return dims.some((d) => d.every((x, i) => Math.abs(x - s[i]) < 0.002));
 };
-const SCREENS = [[0.54, 0.33, 0.025], [0.6, 0.36, 0.03]]; // RODEO's two monitors, ALFRED's monitor
-const LED = [[0.92, 0.016, 0.016]]; // the iTrash cabinet's LED strip
+const SCREENS = [[0.54, 0.33, 0.025], [0.2, 0.16, 0.012], [0.2, 0.05, 0.03]]; // monitor panel, stand foot, neck
+const LED = [[0.92, 0.016, 0.016]]; // the LED strip along the cabinet's front (the cabinet is not drawn)
+const CAN = [[0.12, 0.066, 0.066]]; // the can the robot picks up (not drawn)
+const TRAY = [[0.18, 0.18, 0.012]]; // the microwave tray (not drawn)
+const DOOR = [[0.32, 0.26, 0.025]];
+const DIAL = [[0.044, 0.044, 0.02]];
+
+const centre = (g: THREE.BufferGeometry) => {
+  g.computeBoundingBox();
+  return g.boundingBox!.getCenter(new THREE.Vector3());
+};
+
+/**
+ * Which object a static part of a setup belongs to, from where it sits in the setup's own frame
+ * (src/models.ts rodeoStation / onceSetup); null for what isn't drawn (laptop, keyboard, cables, ...).
+ */
+function stationPart(c: THREE.Vector3, top: number): Cat | null {
+  if (Math.hypot(c.x, c.z - 0.72) < 0.42 && c.y < 1.2) return 'equipment'; // office chair at (0, 0.72)
+  if (top <= 0.741 && Math.abs(c.x) <= 0.8 && Math.abs(c.z) <= 0.4) return 'equipment'; // desk
+  if (c.x < -0.95) return 'equipment'; // wireless charger and its stand
+  if (c.x > 0.85) return 'equipment'; // floor bin
+  return null;
+}
+function oncePart(c: THREE.Vector3, top: number): Cat | null {
+  if (top <= 0.741 && Math.abs(c.x) <= 0.8 && Math.abs(c.z) <= 0.4) return 'equipment'; // desk
+  if (Math.hypot(c.x - ONCE.base.x, c.z - ONCE.base.z) < 0.15 && c.y >= 0.74) return 'robot'; // arm base
+  if (c.x >= -0.02 && c.x <= 0.38 && c.z >= -0.32 && c.z <= 0.18 && c.y >= 0.74) return 'equipment'; // microwave
+  if (c.x >= 0.42 && c.x <= 0.68 && c.z >= 0.15 && c.z <= 0.35) return 'equipment'; // control box
+  return null;
+}
 
 // ---------------------------------------------------------------------------------------------------
 // The scene, in world coordinates.
@@ -116,61 +145,74 @@ const frameOf = (id: string) => {
 async function buildScene() {
   const items: Item[] = [];
   const style = { paper: 0xffffff, side: 0xffffff, ink: 0x333333, tape: 0x333333, linewidth: 1 };
-  const room = buildRoom(style);
-  room.updateMatrixWorld(true);
-  const roomSolids: THREE.BufferGeometry[] = [];
-  room.traverse((o) => {
-    if (o instanceof THREE.Mesh && !(o.material instanceof THREE.ShaderMaterial)) roomSolids.push(plain(o.geometry).applyMatrix4(o.matrixWorld));
-  });
-  const y = 0.002;
-  const { x0: a, x1: b, z0: c, z1: d } = ARENA;
-  items.push({ cat: 'context', solids: roomSolids, wires: [a, y, c, b, y, c, b, y, c, b, y, d, b, y, d, a, y, d, a, y, d, a, y, c], crease: 30, outline: false });
+  // Room shell: the base slab, the walls and the glass wall (no furniture).
+  const slab = buildRoom(style).getObjectByName('slab') as THREE.Mesh;
+  items.push({ cat: 'room', solids: [slab.geometry, ...[...walls, ...glass].map(boxGeometry)], wires: [], crease: 30, outline: false });
 
   for (const p of optitrackRig()) {
     const camera = p.solids.length === 3 && !p.wires.length; // clamp, body, IR ring (beams: 4 rods, towers: 5)
     items.push({ cat: camera ? 'camera' : 'truss', solids: p.solids, wires: p.wires, crease: 30, outline: true });
   }
 
-  let rodeoRobot: THREE.BufferGeometry | null = null;
-  let onceArm: THREE.BufferGeometry[] = [];
-  for (const project of projects) {
-    const robot = project.robot!;
-    const M = frameOf(project.id);
-    const cat: Cat = project.id === 'rodeo' ? 'rodeo' : project.id === 'once' ? 'once' : 'context';
-    const parts = await finalParts(robot, CAD_FILES); // first: building the model sets the story anchors
+  const v = new THREE.Vector3();
+  const moved = (wires: number[], M: THREE.Matrix4) => {
+    const out = wires.slice();
+    for (let i = 0; i < out.length; i += 3) v.fromArray(out, i).applyMatrix4(M).toArray(out, i);
+    return out;
+  };
+  let robot: THREE.BufferGeometry | null = null;
+  let arm: THREE.BufferGeometry[] = [];
+  for (const id of ['itrash', 'rodeo', 'once']) {
+    const project = projects.find((p) => p.id === id)!;
+    const M = frameOf(id);
+    const parts = await finalParts(project.robot!, CAD_FILES); // first: building the model sets the story anchors
+    const which = (g: THREE.BufferGeometry): Cat | null => {
+      if (id === 'itrash') return sized(g, LED) ? 'led' : null;
+      g.computeBoundingBox();
+      if (id === 'rodeo') return sized(g, SCREENS) ? 'display' : stationPart(centre(g), g.boundingBox!.max.y);
+      return oncePart(centre(g), g.boundingBox!.max.y);
+    };
+    const wireCat = (a: THREE.Vector3, b: THREE.Vector3): Cat | null => {
+      const c = a.clone().add(b).multiplyScalar(0.5);
+      const top = Math.max(a.y, b.y);
+      return id === 'rodeo' ? stationPart(c, top) : id === 'once' ? oncePart(c, top) : null;
+    };
     for (const part of parts) {
-      const split: Record<Cat, THREE.BufferGeometry[]> = Object.fromEntries(CATS.map((k) => [k, []])) as never;
-      for (const g of part.solids) split[sized(g, SCREENS) ? 'screen' : sized(g, LED) ? 'led' : cat].push(plain(g).applyMatrix4(M));
-      const wires = part.wires.slice();
-      const v = new THREE.Vector3();
-      for (let i = 0; i < wires.length; i += 3) v.fromArray(wires, i).applyMatrix4(M).toArray(wires, i);
-      for (const k of CATS) {
-        if (split[k].length || (k === cat && wires.length)) items.push({ cat: k, solids: split[k], wires: k === cat ? wires : [], crease: part.crease ?? 30, outline: true });
+      for (const cat of CATS) {
+        const solids = part.solids.filter((g) => which(g) === cat).map((g) => plain(g).applyMatrix4(M));
+        const wires: number[] = [];
+        for (let i = 0; i + 5 < part.wires.length; i += 6) {
+          const a = new THREE.Vector3().fromArray(part.wires, i);
+          const b = new THREE.Vector3().fromArray(part.wires, i + 3);
+          if (wireCat(a, b) === cat) wires.push(...a.toArray(), ...b.toArray());
+        }
+        if (solids.length || wires.length) items.push({ cat, solids, wires: moved(wires, M), crease: part.crease ?? 30, outline: true });
       }
     }
-    // The story's hardware at its key frame (no overlays: pulses, signs, light and blue twins carry a colour).
-    const story = await buildStory(robot, CAD_FILES);
+    if (id === 'itrash') continue;
+    // The story's hardware at its key frame. Overlays (pulses, signs, light, battery marks) carry a colour.
+    const story = await buildStory(project.robot!, CAD_FILES);
     if (!story) continue;
     story.update(story.key);
     story.root.updateMatrixWorld(true);
     const shown = (o: THREE.Object3D | null): boolean => !o || (o.visible && shown(o.parent));
     for (const piece of story.pieces) {
-      if (piece.color !== undefined || piece.onTop || !shown(piece.node)) continue;
+      if (piece.color !== undefined || piece.onTop || !shown(piece.node) || !piece.parts.solids.length) continue;
+      const first = piece.parts.solids[0];
+      if (sized(first, CAN) || sized(first, TRAY)) continue;
+      const cat: Cat = sized(first, DOOR) || sized(first, DIAL) ? 'equipment' : 'robot'; // microwave door and dial
       const W = new THREE.Matrix4().multiplyMatrices(M, piece.node.matrixWorld);
       const solids = piece.parts.solids.map((g) => plain(g).applyMatrix4(W));
-      const wires = piece.parts.wires.slice();
-      const v = new THREE.Vector3();
-      for (let i = 0; i < wires.length; i += 3) v.fromArray(wires, i).applyMatrix4(W).toArray(wires, i);
-      items.push({ cat, solids, wires, crease: piece.crease ?? 30, outline: true });
-      if (project.id === 'rodeo' && solids.length) {
+      items.push({ cat, solids, wires: moved(piece.parts.wires, W), crease: piece.crease ?? 30, outline: true });
+      if (cat !== 'robot') continue;
+      if (id === 'rodeo') {
         const g = mergeGeometries(solids);
-        if (!rodeoRobot || volume(g) > volume(rodeoRobot)) rodeoRobot = g; // the Panther's body
-      }
-      if (project.id === 'once') onceArm = onceArm.concat(solids);
+        if (!robot || volume(g) > volume(robot)) robot = g; // the mobile base's body
+      } else arm = arm.concat(solids);
     }
   }
   for (const i of items) i.solids = i.solids.map((g) => (g.index || Object.keys(g.attributes).length > 1 ? plain(g) : g));
-  return { items, rodeoRobot: rodeoRobot!, onceArm };
+  return { items, robot: robot!, arm };
 }
 
 const volume = (g: THREE.BufferGeometry) => {
@@ -193,27 +235,27 @@ function labels(scene: Awaited<ReturnType<typeof buildScene>>): Label[] {
   const O = frameOf('once');
   const r = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).applyMatrix4(R);
   const o = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).applyMatrix4(O);
-  // The highest point of ONCE's story hardware is on the arm (the door and tray stay lower).
+  // The arm's highest point (the door and dial stay lower).
   let armTop = new THREE.Vector3(0, -Infinity, 0);
-  for (const g of scene.onceArm) {
+  for (const g of scene.arm) {
     const p = g.getAttribute('position');
     for (let i = 0; i < p.count; i++) if (p.getY(i) > armTop.y) armTop = new THREE.Vector3().fromBufferAttribute(p, i);
   }
   const xMid = (-7.55 + 1.15) / 2; // the truss's middle beam along z (src/models.ts optitrackRig)
   return [
     { text: 'OptiTrack truss', cat: 'truss', at: new THREE.Vector3(0.4, 2.724, 2.125) }, // front beam, top chord
-    { text: 'OptiTrack camera (one of 16)', cat: 'camera', at: new THREE.Vector3(xMid, 2.35, ARENA.z0 + 0.6 * (ARENA.z1 - ARENA.z0)) }, // on the middle beam
-    { text: 'LED strip (on the iTrash cabinet)', cat: 'led', at: new THREE.Vector3(0, 0.831, 0.255).applyMatrix4(frameOf('itrash')) },
-    { text: 'Monitors (RODEO desk)', cat: 'screen', at: r(0.28, RODEO.top + 0.46, -0.27) },
-    { text: 'Monitor (ALFRED desk)', cat: 'screen', at: new THREE.Vector3(0.35, ALFRED.top + 0.5, -0.24).applyMatrix4(frameOf('alfred')) },
-    { text: 'RODEO robot (Panther + arm)', cat: 'rodeo', at: topOf(scene.rodeoRobot) },
-    { text: 'Wireless charger', cat: 'rodeo', at: r(RODEO.charger.x, 0.56, -0.28) },
-    { text: 'iTrash bin (floor)', cat: 'rodeo', at: r(1.225, 0.352, 0.387) },
-    { text: 'RODEO desk', cat: 'rodeo', at: r(0.5, RODEO.top + 0.001, 0.3) },
-    { text: 'ONCE microwave', cat: 'once', at: o(0.18, ONCE.top + 0.27, -0.07) },
-    { text: 'ONCE robot arm', cat: 'once', at: armTop },
-    { text: 'Accessible control box', cat: 'once', at: o(0.47, ONCE.top + 0.071, 0.2) },
-    { text: 'ONCE desk', cat: 'once', at: o(0.15, ONCE.top + 0.001, 0.3) },
+    { text: 'OptiTrack camera (1 of 16)', cat: 'camera', at: new THREE.Vector3(xMid, 2.35, ARENA.z0 + 0.6 * (ARENA.z1 - ARENA.z0)) }, // on the middle beam
+    { text: 'LED strip', cat: 'led', at: new THREE.Vector3(0, 0.831, 0.255).applyMatrix4(frameOf('itrash')) },
+    { text: 'Monitors', cat: 'display', at: r(0.28, RODEO.top + 0.46, -0.27) },
+    { text: 'Mobile robot with arm', cat: 'robot', at: topOf(scene.robot) },
+    { text: 'Wireless charger', cat: 'equipment', at: r(RODEO.charger.x, 0.56, -0.28) },
+    { text: 'Floor waste bin', cat: 'equipment', at: r(1.225, 0.352, 0.387) },
+    { text: 'Desk', cat: 'equipment', at: r(-0.3, RODEO.top + 0.001, 0.3) },
+    { text: 'Office chair', cat: 'equipment', at: r(0, 0.85, 0.98) },
+    { text: 'Microwave', cat: 'equipment', at: o(0.18, ONCE.top + 0.27, -0.07) },
+    { text: 'Robot arm', cat: 'robot', at: armTop },
+    { text: 'Control box', cat: 'equipment', at: o(0.47, ONCE.top + 0.071, 0.2) },
+    { text: 'Desk', cat: 'equipment', at: o(0.15, ONCE.top + 0.001, 0.3) },
   ];
 }
 
@@ -356,8 +398,8 @@ async function drawView(renderer: THREE.WebGLRenderer, scene: Awaited<ReturnType
       if (item.outline && item.solids.length) outline.push(...silhouettes(mergeGeometries(item.solids), toCamera));
     }
     const buf = cat === 'truss' ? B : cat === 'camera' ? C : A;
-    const [wc, wo] = cat === 'context' ? WIDTH.context : cat === 'truss' ? WIDTH.truss : WIDTH.other;
-    const opacity = cat === 'context' ? 0.32 : 1;
+    const [wc, wo] = cat === 'room' ? WIDTH.room : cat === 'truss' ? WIDTH.truss : WIDTH.other;
+    const opacity = cat === 'room' ? 0.32 : 1;
     paths.push(
       `<g id="${cat}" fill="none" stroke="${COLOR[cat]}" stroke-opacity="${opacity}" stroke-linecap="round" stroke-linejoin="round">`,
       `<path stroke-width="${wc}" d="${visible(creases, buf, cat === 'truss')}"/>`,
@@ -365,9 +407,9 @@ async function drawView(renderer: THREE.WebGLRenderer, scene: Awaited<ReturnType
       '</g>',
     );
   }
-  // Truss first so everything else draws over it; context underneath all.
-  const order = ['context', 'truss', 'led', 'screen', 'rodeo', 'once', 'camera'];
-  const groups = order.map((cat) => paths.slice(CATS.indexOf(cat as Cat) * 4, CATS.indexOf(cat as Cat) * 4 + 4).join('\n'));
+  // Room underneath all, then the truss, so everything else draws over it.
+  const order: Cat[] = ['room', 'truss', 'led', 'display', 'equipment', 'robot', 'camera'];
+  const groups = order.map((cat) => paths.slice(CATS.indexOf(cat) * 4, CATS.indexOf(cat) * 4 + 4).join('\n'));
 
   // Labels: snap each to the nearest visible pixel of its category (the truss against B, the rest against C).
   const problems: string[] = [];
@@ -423,7 +465,7 @@ async function drawView(renderer: THREE.WebGLRenderer, scene: Awaited<ReturnType
   const by = TOP + drawH + 40;
   const legend = LEGEND.map(([cat, text], i) => {
     const y = by + 16 + i * 19;
-    const op = cat === 'context' ? 0.32 : 1;
+    const op = cat === 'room' ? 0.32 : 1;
     return `<line x1="${GUT}" y1="${y}" x2="${GUT + 26}" y2="${y}" stroke="${COLOR[cat]}" stroke-opacity="${op}" stroke-width="2.2"/><text x="${GUT + 34}" y="${y + 4}">${esc(text)}</text>`;
   }).join('\n');
   let scale = '';
@@ -435,14 +477,14 @@ async function drawView(renderer: THREE.WebGLRenderer, scene: Awaited<ReturnType
       + Array.from({ length: n + 1 }, (_, i) => `<text x="${r1(sx + i * unitsPerM)}" y="${sy + 22}" text-anchor="middle">${i}${i === n ? ' m' : ''}</text>`).join('')
       + `<text x="${r1(sx)}" y="${sy - 8}">Scale</text>`;
   }
-  const title = view === 'iso' ? 'Isometric view' : 'Plan view (from above, back wall at the top)';
+  const title = view === 'iso' ? 'Isometric view' : 'Plan view, from above';
   const svg = [
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${TOTAL_W} ${totalH}" width="${TOTAL_W}" height="${totalH}">`,
-    `<title>CyPhy Life lab: ${title}</title>`,
+    `<title>CyPhy Life Lab: ${title}</title>`,
     `<rect width="${TOTAL_W}" height="${totalH}" fill="#ffffff"/>`,
     `<g font-family="Helvetica, Arial, sans-serif" fill="#333">`,
-    `<text x="${GUT}" y="34" font-size="22" font-weight="bold">CYPHY LIFE LAB</text>`,
-    `<text x="${GUT}" y="58" font-size="14">${title}: OptiTrack, LED strip, monitors, RODEO and ONCE</text>`,
+    `<text x="${GUT}" y="34" font-size="22" font-weight="bold">CyPhy Life Lab</text>`,
+    `<text x="${GUT}" y="58" font-size="14">${title}</text>`,
     '</g>',
     `<g transform="translate(${GUT} ${TOP})">`,
     ...groups,
@@ -451,7 +493,7 @@ async function drawView(renderer: THREE.WebGLRenderer, scene: Awaited<ReturnType
     ...labelSvg,
     legend,
     scale,
-    `<text x="${GUT}" y="${totalH - 14}" font-size="10" fill="#777">Drawn from the cyphy-life-3d scene (traced from a scan; some sizes are estimates). Hidden lines removed; the truss is drawn see-through.</text>`,
+    `<text x="${GUT}" y="${totalH - 14}" font-size="10" fill="#777">Drawn from the lab's 3D model (traced from a scan; some sizes are estimates). Hidden lines removed; the truss is drawn see-through.</text>`,
     '</g></svg>',
   ].join('\n');
 

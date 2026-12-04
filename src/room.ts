@@ -24,14 +24,14 @@ const DOOR_X = 0.2; // the opening to the corridor runs from here to the glass w
 const SLAB = { margin: 0.6, depth: 0.7 }; // diorama base under the floor
 const { x0, x1, z0, z1 } = ROOM;
 
-const walls: Box[] = [
+export const walls: Box[] = [
   [x0 - T, z0 - T, x1 + T, z0, WALL_H], // back
   [x0 - T, z0, x0, z1 + T, WALL_H], // left
   [x0, z1, DOOR_X, z1 + T, WALL_H], // front, up to the door
 ];
 
 // Glass wall on the right: sill, top rail and posts.
-const glass: Box[] = [
+export const glass: Box[] = [
   [x1, z0, x1 + T, z1, 0.1],
   [x1, z0, x1 + T, z1, 0.06, WALL_H - 0.06],
 ];
