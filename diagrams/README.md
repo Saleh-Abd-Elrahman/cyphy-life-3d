@@ -8,7 +8,8 @@ only `index.html`, so nothing here ships.
 | --- | --- |
 | `lab-iso.svg`, `lab-iso.png` | Isometric view at the site's default angle |
 | `lab-plan.svg`, `lab-plan.png` | Top-down plan with a 4 m scale bar |
-| `lab-scene.svg`, `.pdf`, `.png`, `-180mm.png` | Figure 1: the same objects staged in one isometric picture (not the floor layout), as a research-paper figure 180 mm wide |
+| `lab-scene.{svg,pdf,png}`, `lab-scene-180mm.png` | Figure 1, view A: the same objects staged in one room (not the floor layout), in perspective from one corner; a research-paper figure 180 mm wide |
+| `lab-scene-b.{svg,pdf,png}`, `lab-scene-b-180mm.png` | The same figure from the opposite corner (view B), to choose between |
 
 Each sheet has a main view, framed on the truss (the room is cut at the edges), labelled only for the truss, a
 camera and the LED strip, and two detail insets below it at up to 4× the main view: **A** the mobile-robot corner
@@ -46,20 +47,29 @@ Everything else in the site's scene is left out. The scene has no TVs. Moving pa
 key frame (the reduced-motion pose). To change labels or what is kept, edit `labels()`, `stationPart()`,
 `oncePart()` and the size lists in `render.ts`.
 
-## Composed scene (`lab-scene`): Figure 1
+## Composed scene (`lab-scene`, `lab-scene-b`): Figure 1
 
-A staged arrangement, not the real layout, styled as a research-paper figure 180 mm wide: the researcher desk, chair
-and monitors front centre (clear of the truss's front tower); the floor waste bin, smart charger and Panther robot on
-the left under a section of OptiTrack truss with 8 cameras; the microwave desk (robot arm, microwave, control box) on
-the right under a ceiling-mounted camera (drop rod from a ceiling plate; the ceiling isn't drawn); an LED strip
-along the top of both back walls and two wall-mounted TVs. Objects keep their real orientation and are moved whole
-(`PLACE` in `render.ts`). The truss section, that camera, the TVs, the LED strip and a 0.5 m floor grid are built in
-`render.ts` only.
+A staged arrangement, not the real layout, styled as a research-paper figure 180 mm wide and drawn in two-point
+perspective: the eye stands in one corner at 2.5 m, looks level at the opposite corner through a 24 mm lens on a
+36 × 24 mm frame, and the frame is shifted down (as with a shift lens) so verticals stay vertical
+(`cornerCamera`). The two far walls frame the scene; the near walls and the near half of the truss (its beams
+and the tower beside the eye, under 2 m away) are not drawn, and the caption says so.
+
+- The OptiTrack truss runs round the whole room, 0.45 m in from the walls, with three cameras under each beam (`truss`).
+- View A (`lab-scene`, from corner +x +z): robot area (Panther, smart charger, floor waste bin) on the left; the microwave
+  desk (robot arm, microwave, control box) on the right against the back wall, with a camera clamped to the truss
+  beam above it (`trussCamera`); the researcher desk, monitors and chair in front; TVs on the back wall.
+- View B (`lab-scene-b`, the opposite corner): the same room, except that what stood against A's far walls would be
+  beside the eye and out of the lens, so the microwave desk stands against B's left far wall (turned to keep its back to the
+  wall) and the TVs hang on B's right far wall. `VARIANTS` in `render.ts` holds each view's corner, walls, places and caption.
+- The LED strip runs along the top of the two drawn walls; a 0.5 m floor grid stands in for a scale bar (a scale bar
+  would be wrong in perspective).
 
 Style: black lines, a grey room and grid, two accents (blue OptiTrack, red robots: `PAPER_INK`); line weights
 0.1 to 0.2 mm; Helvetica at 8 pt (7.5 pt in the callouts). Each object has a circled number on a short leader,
-placed automatically where it covers the least of the drawing (`placeCallouts`); the numbered key (`KEY`), a 1 m
-scale bar (valid along all three axes in this true isometric view) and the caption (`CAPTION`) sit below it.
+placed automatically where it covers the least of the drawing (`placeCallouts`); the numbered key (`KEY`), the grid
+note and the caption sit below it.
 
-Outputs: `lab-scene.svg` (sized in mm), `lab-scene.pdf` (vector, printed by Chrome), `lab-scene-180mm.png` (300 dpi)
-and `lab-scene.png` (full resolution, about 8400 px); both PNGs carry their physical size (180 mm).
+Outputs per view: `.svg` (sized in mm), `.pdf` (vector, printed by Chrome), `-180mm.png` (300 dpi) and `.png`
+(full resolution, about 8400 px); both PNGs carry their physical size (180 mm). `DIAGRAMS_FORCE=1 npm run diagrams`
+writes the files even when a label finds nothing to point at, to see why.

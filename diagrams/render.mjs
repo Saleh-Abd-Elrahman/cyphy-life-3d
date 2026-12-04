@@ -89,7 +89,7 @@ try {
 
   const diagrams = JSON.parse(result);
   const problems = diagrams.flatMap((d) => d.problems);
-  if (problems.length) throw new Error(`Labels that point at nothing:\n${problems.join('\n')}`);
+  if (problems.length && !process.env.DIAGRAMS_FORCE) throw new Error(`Labels that point at nothing:\n${problems.join('\n')}`);
   const pngOf = (url, mm) => (mm ? withSize : (b) => b)(Buffer.from(url.split(',')[1], 'base64'), mm?.[0]);
   for (const d of diagrams) {
     writeFileSync(join(OUT, `${d.name}.svg`), d.svg);

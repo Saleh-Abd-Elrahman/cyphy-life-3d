@@ -69,7 +69,7 @@ const toSegs = (p: ArrayLike<number>): Seg[] => {
 };
 
 /** Edges between a face turned towards the camera and one turned away (as scripts/icons/render.ts). */
-function silhouettes(geometry: THREE.BufferGeometry, toCamera: THREE.Vector3): Seg[] {
+function silhouettes(geometry: THREE.BufferGeometry, toCamera: THREE.Vector3, eye?: THREE.Vector3): Seg[] {
   const g = mergeVertices(geometry, 1e-4);
   const pos = g.getAttribute('position');
   const idx = g.index!.array;
@@ -78,7 +78,7 @@ function silhouettes(geometry: THREE.BufferGeometry, toCamera: THREE.Vector3): S
   const edges = new Map<string, number[]>();
   for (let f = 0; f < idx.length / 3; f++) {
     const [a, b, c] = [idx[3 * f], idx[3 * f + 1], idx[3 * f + 2]];
-    front.push(v(b).sub(v(a)).cross(v(c).sub(v(a))).dot(toCamera) > 0);
+    front.push(v(b).sub(v(a)).cross(v(c).sub(v(a))).dot(eye ? eye.clone().sub(v(a)) : toCamera) > 0); // perspective: towards the eye
     for (const [p, q] of [[a, b], [b, c], [c, a]]) {
       const key = p < q ? `${p},${q}` : `${q},${p}`;
       (edges.get(key) ?? edges.set(key, []).get(key)!).push(f);
@@ -355,10 +355,12 @@ function fit(camera: THREE.Camera, geoms: THREE.BufferGeometry[], pad: number): 
  * One drawing of `items` through `camera` (its frame already set), drawW units wide. Returns the line groups
  * in local units (0..drawW, 0..drawH) and each label's anchor snapped to a visible pixel of its type.
  */
-function panel(renderer: THREE.WebGLRenderer, items: Item[], camera: THREE.OrthographicCamera, toCamera: THREE.Vector3, drawW: number, look: Look, lbls: Label[], tag: string, sup = SUPER) {
+function panel(renderer: THREE.WebGLRenderer, items: Item[], camera: THREE.OrthographicCamera | THREE.PerspectiveCamera, toCamera: THREE.Vector3, drawW: number, look: Look, lbls: Label[], tag: string, sup = SUPER) {
   const { widths, ink } = look;
-  const unitsPerM = drawW / (camera.right - camera.left);
-  const drawH = (camera.top - camera.bottom) * unitsPerM;
+  const persp = camera instanceof THREE.PerspectiveCamera;
+  const unitsPerM = persp ? NaN : drawW / (camera.right - camera.left); // only for orthographic views
+  const drawH = persp ? drawW / camera.aspect : (camera.top - camera.bottom) * unitsPerM;
+  const eye = persp ? camera.position : undefined;
   const W = Math.round(drawW * sup);
   const H = Math.round(drawH * sup);
 
@@ -393,7 +395,15 @@ function panel(renderer: THREE.WebGLRenderer, items: Item[], camera: THREE.Ortho
   /** Visible stretches of segments, as SVG path data in drawing units. */
   const visible = (segs: Seg[], buf: Buffer, masked: boolean) => {
     let d = '';
-    for (const [a, b] of segs) {
+    for (let [a, b] of segs) {
+      if (persp) { // cut at the near plane (nothing behind the eye is projected)
+        const za = -a.clone().applyMatrix4(camera.matrixWorldInverse).z;
+        const zb = -b.clone().applyMatrix4(camera.matrixWorldInverse).z;
+        const n = camera.near * 1.001;
+        if (za < n && zb < n) continue;
+        if (za < n) a = b.clone().lerp(a, (zb - n) / (zb - za));
+        else if (zb < n) b = a.clone().lerp(b, (za - n) / (za - zb));
+      }
       const pa = toScreen(a);
       const pb = toScreen(b);
       const steps = Math.max(1, Math.ceil(Math.hypot(pb.x - pa.x, pb.y - pa.y)));
@@ -410,7 +420,8 @@ function panel(renderer: THREE.WebGLRenderer, items: Item[], camera: THREE.Ortho
         const t = i / steps;
         const x = Math.round(pa.x + (pb.x - pa.x) * t - 0.5);
         const y = Math.round(pa.y + (pb.y - pa.y) * t - 0.5);
-        let shown = inFrame(x, y) && pa.d + (pb.d - pa.d) * t <= nearestFar(buf, x, y) + DEPTH_EPS;
+        const d = persp ? 1 / ((1 - t) / pa.d + t / pb.d) : pa.d + (pb.d - pa.d) * t; // depth is linear in 1/d on screen in perspective
+        let shown = inFrame(x, y) && d <= nearestFar(buf, x, y) + DEPTH_EPS;
         if (shown && masked && x >= 0 && y >= 0 && x < W && y < H && C.id[y * W + x] === CAMERA_ID) shown = false; // cameras drawn over the truss
         if (shown && runStart < 0) runStart = i;
         if (!shown) flush(i);
@@ -427,7 +438,7 @@ function panel(renderer: THREE.WebGLRenderer, items: Item[], camera: THREE.Ortho
     for (const item of items.filter((i) => i.cat === cat)) {
       for (const g of item.solids) creases.push(...toSegs(new THREE.EdgesGeometry(g, item.crease).attributes.position.array));
       creases.push(...toSegs(item.wires));
-      if (item.outline && item.solids.length) outline.push(...silhouettes(mergeGeometries(item.solids), toCamera));
+      if (item.outline && item.solids.length) outline.push(...silhouettes(mergeGeometries(item.solids), toCamera, eye));
     }
     if (!creases.length && !outline.length) continue;
     const buf = cat === 'truss' ? B : cat === 'camera' ? C : A;
@@ -454,7 +465,9 @@ function panel(renderer: THREE.WebGLRenderer, items: Item[], camera: THREE.Ortho
     const cy = Math.round(s.y);
     let best: [number, number] | null = null;
     let bestD = Infinity;
-    const R = Math.round(8 * sup); // search radius, px
+    for (const units of [8, 30]) { // search radius: near the hint, then wider
+    if (best) break;
+    const R = Math.round(units * sup);
     for (let dy = -R; dy <= R; dy++) {
       for (let dx = -R; dx <= R; dx++) {
         const x = cx + dx;
@@ -465,6 +478,7 @@ function panel(renderer: THREE.WebGLRenderer, items: Item[], camera: THREE.Ortho
         const d2 = dx * dx + dy * dy;
         if (d2 < bestD) [best, bestD] = [[x, y], d2];
       }
+    }
     }
     if (!best) problems.push(`${tag}: "${l.text}" has no visible ${l.cat} pixel near its point`);
     const [x, y] = best ?? [cx, cy];
@@ -650,28 +664,47 @@ async function toPng(svg: string, totalH: number, sheetW = TOTAL_W, pxW = (sheet
 }
 
 // ---------------------------------------------------------------------------------------------------
-// The composed scene (lab-scene): a staged arrangement of the same objects, not the real floor layout.
-// The objects keep their real orientations and are moved as wholes; the truss section, the camera over
-// the microwave desk, the TVs and the LED strip are built here (they are not in the site's scene).
+// The composed scene (lab-scene, lab-scene-b): a staged arrangement of the same objects, not the real floor
+// layout, seen in perspective from one corner of the room. The objects keep their shapes and are moved as wholes
+// (the microwave desk is also turned in variant B); the truss, the camera over the microwave desk, the TVs, the LED
+// strip and the floor grid are built here (they are not in the site's scene).
 
 const STAGE = { x0: -3.4, x1: 3.0, z0: -3.4, z1: 3.0, wallH: 2.8, wallT: 0.12 };
-// Footprint centre (x, z) of each object or group of objects. The viewer looks from +x +z:
-// screen right is +x -z, nearer is +x +z.
-const PLACE = {
-  workstation: [1.8, 1.45], // desk, chair, monitors: foreground centre, clear of the truss's front tower
-  // Under the truss, each placed so that on screen it is below the front beams and off the front tower
-  // (an object of height h stays below a front beam if its far side is within 2.45 - h m of that beam).
-  bin: [-2.5, 1.95],
-  charger: [-1.0, -0.2],
-  panther: [-1.4, 0.4],
-  once: [1.95, -2.85], // the microwave desk, its back to the wall
-} as const;
-type Unit = keyof typeof PLACE;
+type Wall = 'x0' | 'x1' | 'z0' | 'z1';
+type Unit = 'workstation' | 'bin' | 'charger' | 'panther' | 'once';
+/** Footprint centre (x, z) of each object or group of objects, and its turn about the vertical (degrees). */
+type Place = Record<Unit, [number, number, number]>;
+const PLACE: Place = {
+  workstation: [0.9, -0.2, 0], // desk, chair, monitors: mid-room, in front from corner A, right of the robot area
+  bin: [-1.9, 1.55, 0],
+  charger: [-1.0, -0.2, 0],
+  panther: [-1.4, 0.4, 0],
+  once: [1.0, -2.85, 0], // the microwave desk, its back to wall z0
+};
+/**
+ * A view: the corner the eye stands in (its two walls aren't drawn), the two far walls, where the units stand,
+ * and the wall and centres of the TVs. Objects against a near wall fall outside the lens, so variant B moves
+ * the microwave desk to one of its far walls (turned to keep its back to the wall) and hangs the TVs on the other.
+ */
+type Variant = { name: string; corner: [number, number]; far: [Wall, Wall]; place: Place; tvWall: 'z0' | 'z1'; tvs: number[]; caption: string };
+const VARIANTS: Variant[] = [
+  {
+    name: 'lab-scene', corner: [STAGE.x1, STAGE.z1], far: ['x0', 'z0'], place: PLACE, tvWall: 'z0', tvs: [-2.0, -0.7],
+    caption: 'On the left, under the truss, are a Panther robot with arm (6), a smart charger (5) and a floor waste bin (4); on the right, a robot arm (10) works at a microwave (9) with its control box (11) on a desk (15), under a camera (12) clamped to the truss. In front are the researcher desk (1) with monitors (2) and an office chair (3). An LED strip (13) runs along the top of the walls and two TVs (14) hang on the back wall.',
+  },
+  {
+    name: 'lab-scene-b', corner: [STAGE.x0, STAGE.z0], far: ['x1', 'z1'], place: { ...PLACE, once: [2.55, -0.9, -90] }, tvWall: 'z1', tvs: [-0.2, 1.25],
+    caption: 'On the left, a robot arm (10) works at a microwave (9) with its control box (11) on a desk (15), under a camera (12) clamped to the truss; on the right are a Panther robot with arm (6), a smart charger (5) and a floor waste bin (4). In the middle are the researcher desk (1) with monitors (2) and an office chair (3). An LED strip (13) runs along the top of the walls and two TVs (14) hang on the right-hand wall.',
+  },
+];
 const unitOf = (group: string | undefined, obj: Obj | undefined): Unit =>
   group === 'once' ? 'once' : obj === 'desk' || obj === 'chair' || obj === 'monitors' ? 'workstation' : (obj as Unit);
-const RIG = { x: [-3.2, -0.6], z: [-0.6, 2.6], y: 2.2, s: 0.25 }; // truss section over the robot corner
-const TVS = [-1.55, 0.05]; // TV centres along the back wall (x)
-const TV = { w: 1.23, h: 0.71, d: 0.05, y: 1.7 }; // 55-inch panel
+const INSET = 0.45; // the truss's distance from the walls
+const RIG = { x: [STAGE.x0 + INSET, STAGE.x1 - INSET], z: [STAGE.z0 + INSET, STAGE.z1 - INSET], y: 2.2, s: 0.25 }; // around the whole room
+const TV = { w: 1.23, h: 0.71, d: 0.05, y: 1.55 }; // top below the truss cameras // 55-inch panel
+const EYE_Y = 2.5;
+const FOCAL = 24; // mm, on a 36 × 24 mm (3:2) frame
+const ASPECT = 3 / 2;
 
 const UP_Y = new THREE.Vector3(0, 1, 0);
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -685,15 +718,21 @@ const rodG = (a: THREE.Vector3, b: THREE.Vector3, r: number) => {
 };
 const polyline = (pts: THREE.Vector3[]) => pts.slice(1).flatMap((p, i) => [...pts[i].toArray(), ...p.toArray()]);
 
-/** A box truss on four towers round [x0, x1] × [z0, z1] (as src/models.ts optitrackRig), and cameras under it. */
-function trussSection() {
+/**
+ * A box truss on four corner towers round the room (as src/models.ts optitrackRig), three cameras under each beam.
+ * Only the far half is built: the beams along the far walls and their towers. The near beams and the tower in the
+ * eye's corner pass within 2 m of the eye and would fill the picture, so they are left out, as the near walls are.
+ */
+function truss(view: Variant) {
   const { x: [x0, x1], z: [z0, z1], y: Y, s: S } = RIG;
   const solids: THREE.BufferGeometry[] = [];
   const wires: number[] = [];
-  const beams: [THREE.Vector3, THREE.Vector3][] = [
-    [V(x0, 0, z0), V(x1, 0, z0)], [V(x0, 0, z1), V(x1, 0, z1)], [V(x0, 0, z0), V(x0, 0, z1)], [V(x1, 0, z0), V(x1, 0, z1)],
-  ];
-  for (const [a, b] of beams) {
+  const beams: Record<Wall, [THREE.Vector3, THREE.Vector3]> = {
+    z0: [V(x0, 0, z0), V(x1, 0, z0)], z1: [V(x0, 0, z1), V(x1, 0, z1)], x0: [V(x0, 0, z0), V(x0, 0, z1)], x1: [V(x1, 0, z0), V(x1, 0, z1)],
+  };
+  const near = (w: Wall) => !view.far.includes(w);
+  for (const [w, [a, b]] of Object.entries(beams) as [Wall, [THREE.Vector3, THREE.Vector3]][]) {
+    if (near(w)) continue;
     const along = b.clone().sub(a).normalize();
     const side = V(-along.z, 0, along.x).multiplyScalar(S / 2);
     const chords = [-1, 1].flatMap((sy) => [-1, 1].map((ss) => V(0, Y + S / 2 + (sy * S) / 2, 0).addScaledVector(side, ss)));
@@ -704,6 +743,7 @@ function trussSection() {
     }
   }
   for (const x of [x0, x1]) for (const z of [z0, z1]) {
+    if (near(x === x0 ? 'x0' : 'x1') && near(z === z0 ? 'z0' : 'z1')) continue; // the tower in the eye's corner
     const ups = [-1, 1].flatMap((sx) => [-1, 1].map((sz) => V(x + (sx * S) / 2, 0, z + (sz * S) / 2)));
     solids.push(...ups.map((u) => rodG(u, V(u.x, Y + S, u.z), 0.024)), bx(0.5, 0.02, 0.5, x, 0.01, z));
     const n = Math.round((Y + S) / S);
@@ -711,43 +751,49 @@ function trussSection() {
       wires.push(...polyline(Array.from({ length: n + 1 }, (_, k) => V(ups[k % 2 ? i : j].x, (k / n) * (Y + S), ups[k % 2 ? i : j].z))));
     }
   }
-  // Prime cameras under the beams, two a side, aimed at the middle of the floor under the truss.
+  // Prime cameras under the beams, aimed at the middle of the floor.
   const aim = V((x0 + x1) / 2, 0, (z0 + z1) / 2);
   const cams: THREE.BufferGeometry[] = [];
-  const heads: THREE.Vector3[] = [];
-  for (const [a, b] of beams) for (const t of [1 / 3, 2 / 3]) {
-    const p = a.clone().lerp(b, t);
-    const head = V(p.x, Y - 0.1, p.z);
-    const dir = aim.clone().sub(head).normalize();
-    heads.push(head);
-    cams.push(
-      bx(0.03, 0.08, 0.03, p.x, Y - 0.02, p.z), // clamp and ball head
-      new THREE.BoxGeometry(0.126, 0.126, 0.088).lookAt(dir).translate(head.x, head.y, head.z),
-      rodG(head.clone().addScaledVector(dir, 0.044), head.clone().addScaledVector(dir, 0.056), 0.05), // IR ring
-    );
+  const heads = {} as Record<Wall, THREE.Vector3[]>;
+  for (const [wall, [a, b]] of Object.entries(beams) as [Wall, [THREE.Vector3, THREE.Vector3]][]) {
+    if (near(wall)) continue;
+    heads[wall] = [1 / 6, 1 / 2, 5 / 6].map((t) => {
+      const p = a.clone().lerp(b, t);
+      const head = V(p.x, Y - 0.1, p.z);
+      const dir = aim.clone().sub(head).normalize();
+      cams.push(
+        bx(0.03, 0.08, 0.03, p.x, Y - 0.02, p.z), // clamp and ball head
+        new THREE.BoxGeometry(0.126, 0.126, 0.088).lookAt(dir).translate(head.x, head.y, head.z),
+        rodG(head.clone().addScaledVector(dir, 0.044), head.clone().addScaledVector(dir, 0.056), 0.05), // IR ring
+      );
+      return head;
+    });
   }
   return { solids, wires, cams, heads };
 }
 
-/** A camera on a ceiling drop rod straight above a point, looking down at it (the ceiling isn't drawn). */
-function ceilingCamera(over: THREE.Vector3) {
-  const top = STAGE.wallH;
-  const head = V(over.x, 2.1, over.z);
+/** A camera clamped under the truss beam nearest a point, on a drop rod, looking straight down at it. */
+function trussCamera(over: THREE.Vector3) {
+  const { x: [x0, x1], z: [z0, z1], y: Y, s: S } = RIG;
+  const spots = [V(over.x, 0, z0), V(over.x, 0, z1), V(x0, 0, over.z), V(x1, 0, over.z)];
+  const p = spots.reduce((m, s) => (Math.hypot(s.x - over.x, s.z - over.z) < Math.hypot(m.x - over.x, m.z - over.z) ? s : m));
+  const alongX = p.z === z0 || p.z === z1; // the beam runs along x
+  const head = V(p.x, Y - 0.32, p.z);
   return {
     head,
     solids: [
-      bx(0.18, 0.02, 0.18, over.x, top - 0.01, over.z), // ceiling plate
-      rodG(V(over.x, top - 0.02, over.z), V(over.x, head.y + 0.075, over.z), 0.016), // drop rod
+      bx(alongX ? 0.07 : S + 0.08, 0.02, alongX ? S + 0.08 : 0.07, p.x, Y - 0.035, p.z), // bar across the bottom chords
+      rodG(V(p.x, Y - 0.045, p.z), V(p.x, head.y + 0.075, p.z), 0.016), // drop rod
       bx(0.1, 0.15, 0.08, head.x, head.y, head.z), // body, lens down
       rodG(V(head.x, head.y - 0.075, head.z), V(head.x, head.y - 0.12, head.z), 0.032), // lens
     ],
   };
 }
 
-/** The staged items and their labels. */
-function stage(scene: Awaited<ReturnType<typeof buildScene>>) {
+/** The staged items and their labels for one view. */
+function stage(scene: Awaited<ReturnType<typeof buildScene>>, view: Variant) {
   const items: Item[] = [];
-  // Where each unit is now (footprint centre of its parts), so it can be moved to PLACE.
+  // Where each unit is now (footprint centre of its parts), so it can be moved to its place.
   const boxes = new Map<Unit, THREE.Box3>();
   for (const i of scene.items) {
     if (!i.group || !i.obj) continue;
@@ -758,51 +804,65 @@ function stage(scene: Awaited<ReturnType<typeof buildScene>>) {
       b.union(g.boundingBox!);
     }
   }
-  const offset = (u: Unit) => {
+  const move = (u: Unit) => {
     const c = boxes.get(u)!.getCenter(new THREE.Vector3());
-    return V(PLACE[u][0] - c.x, 0, PLACE[u][1] - c.z);
+    const [x, z, turn] = view.place[u];
+    return new THREE.Matrix4().makeTranslation(x, 0, z)
+      .multiply(new THREE.Matrix4().makeRotationY(THREE.MathUtils.degToRad(turn)))
+      .multiply(new THREE.Matrix4().makeTranslation(-c.x, 0, -c.z));
   };
-  const shift = (w: number[], d: THREE.Vector3) => w.map((n, k) => n + (k % 3 === 0 ? d.x : k % 3 === 2 ? d.z : 0));
+  const v = new THREE.Vector3();
+  const moveWires = (w: number[], M: THREE.Matrix4) => {
+    const out = w.slice();
+    for (let k = 0; k < out.length; k += 3) v.fromArray(out, k).applyMatrix4(M).toArray(out, k);
+    return out;
+  };
   for (const i of scene.items) {
     if (!i.group || !i.obj) continue;
-    const d = offset(unitOf(i.group, i.obj));
-    items.push({ ...i, solids: i.solids.map((g) => g.clone().translate(d.x, 0, d.z)), wires: shift(i.wires, d) });
+    const M = move(unitOf(i.group, i.obj));
+    items.push({ ...i, solids: i.solids.map((g) => g.clone().applyMatrix4(M)), wires: moveWires(i.wires, M) });
   }
 
-  // Room shell: floor and the two back walls.
+  // Room: the floor and the two far walls (the near ones are where the eye stands).
   const { x0, x1, z0, z1, wallH: H, wallT: T } = STAGE;
+  const wall: Record<Wall, THREE.BufferGeometry> = {
+    x0: bx(T, H, z1 - z0 + 2 * T, x0 - T / 2, H / 2, (z0 + z1) / 2),
+    x1: bx(T, H, z1 - z0 + 2 * T, x1 + T / 2, H / 2, (z0 + z1) / 2),
+    z0: bx(x1 - x0, H, T, (x0 + x1) / 2, H / 2, z0 - T / 2),
+    z1: bx(x1 - x0, H, T, (x0 + x1) / 2, H / 2, z1 + T / 2),
+  };
   items.push({
     cat: 'room', crease: 30, outline: false, wires: [],
-    solids: [
-      bx(x1 - x0 + T, 0.08, z1 - z0 + T, (x0 + x1 - T) / 2, -0.04, (z0 + z1 - T) / 2),
-      bx(T, H, z1 - z0 + T, x0 - T / 2, H / 2, (z0 + z1 - T) / 2),
-      bx(x1 - x0, H, T, (x0 + x1) / 2, H / 2, z0 - T / 2),
-    ],
+    solids: [bx(x1 - x0 + 2 * T, 0.08, z1 - z0 + 2 * T, (x0 + x1) / 2, -0.04, (z0 + z1) / 2), ...view.far.map((w) => wall[w])],
   });
-  const rig = trussSection();
+  const rig = truss(view);
   items.push({ cat: 'truss', solids: rig.solids, wires: rig.wires, crease: 30, outline: true });
-  const onceDesk = boxes.get('once')!.getCenter(new THREE.Vector3()).add(offset('once'));
-  const cam = ceilingCamera(V(onceDesk.x, 0.75, onceDesk.z));
   items.push({ cat: 'camera', solids: rig.cams, wires: [], crease: 30, outline: true });
+  const onceDesk = boxes.get('once')!.getCenter(new THREE.Vector3()).applyMatrix4(move('once'));
+  const cam = trussCamera(onceDesk);
   items.push({ cat: 'equipment', solids: cam.solids, wires: [], crease: 30, outline: true }); // not OptiTrack
   // A subtle floor grid, every 0.5 m (wires only: hidden by what stands on it).
   const grid: number[] = [];
   for (let x = Math.ceil(x0 / 0.5) * 0.5; x < x1; x += 0.5) grid.push(x, 0.002, z0, x, 0.002, z1);
   for (let z = Math.ceil(z0 / 0.5) * 0.5; z < z1; z += 0.5) grid.push(x0, 0.002, z, x1, 0.002, z);
   items.push({ cat: 'grid', solids: [], wires: grid, crease: 30, outline: false });
-  // The LED strip along the top of both back walls, on their inner faces.
+  // The LED strip along the top of the far walls, on their inner faces.
   const ledY = H - 0.1;
-  items.push({
-    cat: 'led', crease: 30, outline: true, wires: [],
-    solids: [bx(x1 - x0, 0.03, 0.03, (x0 + x1) / 2, ledY, z0 + 0.015), bx(0.03, 0.03, z1 - z0, x0 + 0.015, ledY, (z0 + z1) / 2)],
-  });
+  const L = 0.03;
+  const led: Record<Wall, THREE.BufferGeometry> = {
+    x0: bx(L, L, z1 - z0, x0 + L / 2, ledY, (z0 + z1) / 2), x1: bx(L, L, z1 - z0, x1 - L / 2, ledY, (z0 + z1) / 2),
+    z0: bx(x1 - x0, L, L, (x0 + x1) / 2, ledY, z0 + L / 2), z1: bx(x1 - x0, L, L, (x0 + x1) / 2, ledY, z1 - L / 2),
+  };
+  items.push({ cat: 'led', crease: 30, outline: true, wires: [], solids: view.far.map((w) => led[w]) });
   // Wall-mounted TVs: a slim panel with its screen inset in the bezel, on a wall bracket.
+  const zw = STAGE[view.tvWall];
+  const inward = view.tvWall === 'z0' ? 1 : -1;
   items.push({
     cat: 'display', crease: 30, outline: true, wires: [],
-    solids: TVS.flatMap((x) => [
-      bx(0.4, 0.3, 0.03, x, TV.y, z0 + 0.015), // bracket
-      bx(TV.w, TV.h, TV.d, x, TV.y, z0 + 0.03 + TV.d / 2),
-      bx(TV.w - 0.04, TV.h - 0.04, 0.004, x, TV.y, z0 + 0.03 + TV.d + 0.002),
+    solids: view.tvs.flatMap((x) => [
+      bx(0.4, 0.3, 0.03, x, TV.y, zw + inward * 0.015), // bracket
+      bx(TV.w, TV.h, TV.d, x, TV.y, zw + inward * (0.03 + TV.d / 2)),
+      bx(TV.w - 0.04, TV.h - 0.04, 0.004, x, TV.y, zw + inward * (0.03 + TV.d + 0.002)),
     ]),
   });
 
@@ -810,16 +870,62 @@ function stage(scene: Awaited<ReturnType<typeof buildScene>>) {
   const rename = (l: Label) => (l.text === 'Wireless charger' ? 'Smart charger' : l.text === 'Desk' ? (l.group === 'rodeo' ? 'Researcher desk' : 'Desk (robot arm)') : l.text);
   const lbls: Label[] = labels(scene)
     .filter((l) => l.obj)
-    .map((l) => ({ ...l, text: rename(l), at: l.at.clone().add(offset(unitOf(l.group, l.obj))) }));
-  const { x: [rx0, rx1], z: [, rz1], y: RY, s: RS } = RIG;
+    .map((l) => {
+      // The researcher desk's point at the end clear of the monitors, so both corners see it.
+      const at = l.group === 'rodeo' && l.obj === 'desk' ? V(-0.55, RODEO.top + 0.001, -0.25).applyMatrix4(frameOf('rodeo')) : l.at.clone();
+      return { ...l, text: rename(l), at: at.applyMatrix4(move(unitOf(l.group, l.obj))) };
+    });
+  // The rig's labels on the far z beam, the LED strip's on the far x wall.
+  const farZ = view.far.includes('z0') ? 'z0' : 'z1';
+  const farX = view.far.includes('x0') ? 'x0' : 'x1';
+  const { y: RY, s: RS } = RIG;
+  const beamZ = RIG.z[farZ === 'z0' ? 0 : 1] + (farZ === 'z0' ? -RS / 2 : RS / 2); // its outer top chord
   lbls.push(
-    { text: 'OptiTrack truss', cat: 'truss', group: 'main', at: V((rx0 + rx1) / 2 + 0.2, RY + RS, rz1 + RS / 2) },
-    { text: 'OptiTrack camera', cat: 'camera', group: 'main', at: rig.heads[3] },
+    { text: 'OptiTrack truss', cat: 'truss', group: 'main', at: V(-0.9, RY + RS, beamZ) },
+    { text: 'OptiTrack camera', cat: 'camera', group: 'main', at: rig.heads[farZ][1] },
     { text: 'Camera', cat: 'equipment', group: 'main', at: cam.head },
-    { text: 'LED strip', cat: 'led', group: 'main', at: V(x0 + 0.03, ledY, -2.2) },
-    { text: 'TVs', cat: 'display', group: 'main', at: V(TVS[0] + 0.3, TV.y + 0.15, z0 + 0.03 + TV.d + 0.004) },
+    { text: 'LED strip', cat: 'led', group: 'main', at: V(STAGE[farX] + (farX === 'x0' ? L / 2 : -L / 2), ledY, farX === 'x0' ? -1.0 : 0.5) },
+    { text: 'TVs', cat: 'display', group: 'main', at: V(view.tvs[0] + 0.3, TV.y + 0.15, zw + inward * (0.03 + TV.d + 0.004)) },
   );
   return { items, lbls };
+}
+
+/**
+ * The eye in a corner at EYE_Y, looking level at the opposite corner through a FOCAL mm lens: two-point
+ * perspective (verticals stay vertical), the frame shifted down as with a shift lens so the top of the far
+ * walls sits just inside it. Things nearer than the near plane (the truss tower in the eye's own corner) are cut.
+ */
+function cornerCamera(view: Variant, items: Item[]) {
+  const [cx, cz] = view.corner;
+  const camera = new THREE.PerspectiveCamera(50, ASPECT, 1.0, 30);
+  camera.filmGauge = 36;
+  camera.setFocalLength(FOCAL);
+  camera.position.set(cx, EYE_Y, cz);
+  camera.lookAt(STAGE.x0 + STAGE.x1 - cx, EYE_Y, STAGE.z0 + STAGE.z1 - cz);
+  camera.updateMatrixWorld();
+  const T = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  // The highest (and lowest) thing in view, as the tangent of its angle above the level line of sight.
+  let top = -Infinity;
+  let low = Infinity;
+  const p = new THREE.Vector3();
+  for (const i of items) {
+    if (i.cat === 'grid') continue;
+    for (const g of i.solids) {
+      const pos = g.getAttribute('position');
+      for (let k = 0; k < pos.count; k++) {
+        p.fromBufferAttribute(pos, k).applyMatrix4(camera.matrixWorldInverse);
+        const depth = -p.z;
+        if (depth < camera.near || Math.abs(p.x / depth) > T * ASPECT) continue;
+        top = Math.max(top, p.y / depth);
+        if (i.cat !== 'room') low = Math.min(low, p.y / depth);
+      }
+    }
+  }
+  const want = top + 0.025;
+  if (want - 2 * T > low) console.warn(`${view.name}: the frame cuts objects at the bottom (needs tan ${low.toFixed(3)}, has ${(want - 2 * T).toFixed(3)})`);
+  const full = 1000;
+  camera.setViewOffset(full * ASPECT, full, 0, (full * (1 - want / T)) / 2, full * ASPECT, full);
+  return camera;
 }
 
 // Research-figure style for lab-scene: two accents (OptiTrack, robots), the rest near-black, the room grey.
@@ -833,13 +939,6 @@ const KEY = [
   'OptiTrack truss', 'OptiTrack camera', 'Microwave', 'Robot arm', 'Control box', 'Camera', 'LED strip', 'TVs',
   'Desk (robot arm)',
 ];
-const CAPTION = [
-  'Experimental setup of the CyPhy Life lab (isometric view, hidden lines removed; the truss is drawn see-through).',
-  'An OptiTrack motion-capture truss (7) with cameras (8) spans the mobile-robot area: a Panther robot with arm (6), a smart charger (5) and a floor waste bin (4).',
-  'A robot arm (10) works at a microwave (9) with its control box (11) on a desk (15), under a ceiling-mounted camera (12).',
-  'In front, the researcher desk (1) with monitors (2) and an office chair (3); an LED strip (13) runs along the top of the walls and two TVs (14) hang on the back wall.',
-  'Objects are drawn from the lab\'s 3D models; the arrangement is staged and some sizes are estimates. The floor grid is 0.5 m.',
-].join(' ');
 const FIG_MM = 180; // figure width
 const FONT = 'Helvetica, Arial, sans-serif';
 
@@ -921,18 +1020,11 @@ function wrap(text: string, width: number, size: number) {
   return [...lines, line];
 }
 
-async function drawScene(renderer: THREE.WebGLRenderer, scene: Awaited<ReturnType<typeof buildScene>>) {
-  const { items, lbls } = stage(scene);
-  const { camera, toCamera } = viewCamera(items, 'iso');
-  // Framed on everything (the whole floor, so the grid isn't cut).
-  const f = fit(camera, items.flatMap((i) => i.solids), 0.12);
-  Object.assign(camera, f);
-  camera.updateProjectionMatrix();
-  // Drawn at Detail A's scale: INSET_MAX × the iso main view (same frame as drawView's).
-  const main = viewCamera(scene.items, 'iso').camera;
-  const mf = fit(main, scene.items.filter((i) => i.group || i.cat === 'truss' || i.cat === 'camera' || i.cat === 'led').flatMap((i) => i.solids), INSET_PAD + 0.05);
-  const drawW = (f.right - f.left) * INSET_MAX * (DRAW_W / (mf.right - mf.left));
+async function drawScene(renderer: THREE.WebGLRenderer, scene: Awaited<ReturnType<typeof buildScene>>, view: Variant) {
+  const { items, lbls } = stage(scene, view);
+  const camera = cornerCamera(view, items);
   // Sheet units: the figure is FIG_MM wide with a 2 mm margin; MM units per millimetre, PT per point.
+  const drawW = 3300;
   const MARGIN = 2;
   const MM = drawW / (FIG_MM - 2 * MARGIN);
   const PT = (MM * 25.4) / 72;
@@ -944,7 +1036,7 @@ async function drawScene(renderer: THREE.WebGLRenderer, scene: Awaited<ReturnTyp
     roomOpacity: 1,
     widths: { room: [0.1 * MM, 0.12 * MM], truss: [0.09 * MM, 0.12 * MM], other: [0.12 * MM, 0.2 * MM], grid: 0.1 * MM },
   };
-  const p = panel(renderer, items, camera, toCamera, drawW, look, lbls, 'scene', sup);
+  const p = panel(renderer, items, camera, new THREE.Vector3(), drawW, look, lbls, view.name, sup);
   const problems = [...p.problems];
   const ox = MARGIN * MM;
   const oy = MARGIN * MM;
@@ -952,9 +1044,9 @@ async function drawScene(renderer: THREE.WebGLRenderer, scene: Awaited<ReturnTyp
   // Callouts: circled numbers on short leaders.
   const R = 2.1 * MM;
   const anchors = p.placed.map((l) => ({ n: KEY.indexOf(l.text) + 1, ax: l.ax, ay: l.ay }));
-  for (const l of p.placed) if (!KEY.includes(l.text)) problems.push(`scene: "${l.text}" is not in the key`);
+  for (const l of p.placed) if (!KEY.includes(l.text)) problems.push(`${view.name}: "${l.text}" is not in the key`);
   const marks = placeCallouts(anchors.sort((a, b) => a.n - b.n), p.occupied, drawW, p.drawH, MM, R);
-  if (marks.length < anchors.length) problems.push('scene: no room for some callouts');
+  if (marks.length < anchors.length) problems.push(`${view.name}: no room for some callouts`);
   const num = (n: number, cx: number, cy: number, r: number) =>
     `<circle cx="${r1(cx)}" cy="${r1(cy)}" r="${r1(r)}" fill="#fff" stroke="#1a1a1a" stroke-width="${r1(0.18 * MM)}"/>`
     + `<text x="${r1(cx)}" y="${r1(cy + 0.35 * 7.5 * PT)}" text-anchor="middle" font-size="${r1(7.5 * PT)}">${n}</text>`;
@@ -964,7 +1056,7 @@ async function drawScene(renderer: THREE.WebGLRenderer, scene: Awaited<ReturnTyp
     num(m.n, m.cx, m.cy, R),
   ].join('')).join('\n');
 
-  // Key (4 columns, numbered top to bottom) with the 1 m scale bar at its right, then the caption.
+  // Key (4 columns, numbered top to bottom) with the grid note at its right (no scale bar: this is a perspective), then the caption.
   const keyY = oy + p.drawH + 4 * MM;
   const ROW = 4.4 * MM;
   const ROWS = Math.ceil(KEY.length / 4);
@@ -975,22 +1067,20 @@ async function drawScene(renderer: THREE.WebGLRenderer, scene: Awaited<ReturnTyp
     const y = keyY + (i % ROWS) * ROW + kr;
     return num(i + 1, x, y, kr) + `<text x="${r1(x + kr + 1.6 * MM)}" y="${r1(y + 0.35 * 8 * PT)}" font-size="${r1(8 * PT)}">${esc(text)}</text>`;
   }).join('\n');
-  // In a true isometric view all three axes shrink by sqrt(2/3), so one bar serves them all.
-  const m1 = p.unitsPerM * Math.sqrt(2 / 3);
-  const sx = sheetW - ox - m1 - 3 * MM; // room for the '1 m' under its end
-  const sy = keyY + 4.5 * MM;
-  const bh = 0.8 * MM;
-  const scale = [
-    `<rect x="${r1(sx)}" y="${r1(sy)}" width="${r1(m1 / 2)}" height="${r1(bh)}" fill="#1a1a1a"/>`,
-    `<rect x="${r1(sx + m1 / 2)}" y="${r1(sy)}" width="${r1(m1 / 2)}" height="${r1(bh)}" fill="#fff" stroke="#1a1a1a" stroke-width="${r1(0.15 * MM)}"/>`,
-    `<rect x="${r1(sx)}" y="${r1(sy)}" width="${r1(m1)}" height="${r1(bh)}" fill="none" stroke="#1a1a1a" stroke-width="${r1(0.15 * MM)}"/>`,
-    `<text x="${r1(sx)}" y="${r1(sy + bh + 3.4 * MM)}" text-anchor="middle" font-size="${r1(8 * PT)}">0</text>`,
-    `<text x="${r1(sx + m1)}" y="${r1(sy + bh + 3.4 * MM)}" text-anchor="middle" font-size="${r1(8 * PT)}">1 m</text>`,
+  const gx = sheetW - ox - 26 * MM;
+  const gy = keyY + kr - 2 * MM;
+  const cell = 4 * MM;
+  const note = [
+    `<g fill="none" stroke="${PAPER_INK.grid}" stroke-width="${r1(0.15 * MM)}">`,
+    `<rect x="${r1(gx)}" y="${r1(gy)}" width="${r1(2 * cell)}" height="${r1(cell)}"/><line x1="${r1(gx + cell)}" y1="${r1(gy)}" x2="${r1(gx + cell)}" y2="${r1(gy + cell)}"/>`,
+    '</g>',
+    `<text x="${r1(gx)}" y="${r1(gy + cell + 3.6 * MM)}" font-size="${r1(8 * PT)}">Floor grid 0.5 m</text>`,
   ].join('\n');
   const capY = keyY + ROWS * ROW + 3.5 * MM;
   const capSize = 8 * PT;
   const capLead = 10 * PT;
-  const lines = wrap(`Figure 1. ${CAPTION}`, sheetW - 2 * ox, capSize);
+  const text = `Figure 1. Experimental setup of the CyPhy Life lab, seen in perspective from one corner at ${EYE_Y} m height (hidden lines removed; the truss is drawn see-through). An OptiTrack motion-capture truss (7) runs around the whole room, with cameras (8) along it; its near side, around the viewpoint, is not drawn, nor are the near walls. ${view.caption} Objects are drawn from the lab's 3D models; the arrangement is staged and some sizes are estimates. Floor grid: 0.5 m.`;
+  const lines = wrap(text, sheetW - 2 * ox, capSize);
   const caption = lines.map((line, i) => {
     const y = r1(capY + capSize + i * capLead);
     return i === 0
@@ -1007,13 +1097,13 @@ async function drawScene(renderer: THREE.WebGLRenderer, scene: Awaited<ReturnTyp
     `<clipPath id="clip-scene"><rect x="0" y="0" width="${r1(drawW)}" height="${r1(p.drawH)}"/></clipPath>`,
     `<g transform="translate(${r1(ox)} ${r1(oy)})" clip-path="url(#clip-scene)">`, p.groups, '</g>',
     `<g transform="translate(${r1(ox)} ${r1(oy)})" class="callouts" font-family="${FONT}" fill="#1a1a1a">`, callouts, '</g>',
-    `<g class="key" font-family="${FONT}" fill="#1a1a1a">`, key, scale, '</g>',
+    `<g class="key" font-family="${FONT}" fill="#1a1a1a">`, key, note, '</g>',
     `<g class="caption" font-family="${FONT}" font-size="${r1(capSize)}" fill="#1a1a1a">`, caption, '</g>',
     '</svg>',
   ].join('\n');
   const png = await toPng(svg, totalH, sheetW, sheetW * (PNG_W / TOTAL_W));
   const png180 = await toPng(svg, totalH, sheetW, Math.round((FIG_MM / 25.4) * 300)); // 300 dpi at 180 mm
-  return { name: 'lab-scene', svg, png, png180, mm: [FIG_MM, hMm], problems };
+  return { name: view.name, svg, png, png180, mm: [FIG_MM, hMm], problems };
 }
 
 const status = window as unknown as { __diagrams?: unknown; __error?: string; __started?: boolean };
@@ -1021,7 +1111,8 @@ status.__started = true;
 try {
   const renderer = new THREE.WebGLRenderer();
   const scene = await buildScene();
-  const out = [await drawView(renderer, scene, 'iso'), await drawView(renderer, scene, 'plan'), await drawScene(renderer, scene)];
+  const out = [await drawView(renderer, scene, 'iso'), await drawView(renderer, scene, 'plan')];
+  for (const view of VARIANTS) out.push(await drawScene(renderer, scene, view));
   status.__diagrams = out;
 } catch (err) {
   status.__error = String((err as Error).stack ?? err);
