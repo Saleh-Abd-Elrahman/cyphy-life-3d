@@ -41,7 +41,7 @@ const LEGEND: [Cat, string][] = [
 
 // Layout, in SVG user units (PNG_W / TOTAL_W px per unit).
 const TOTAL_W = 1700;
-const GUT = 280; // label columns either side of the drawing
+const GUT = 230; // label columns either side of the drawing
 const DRAW_W = TOTAL_W - 2 * GUT;
 const TOP = 80;
 const BOTTOM = 215;
@@ -50,10 +50,9 @@ const PNG_W = 4250;
 const DEPTH_EPS = 0.004; // metres a line may sit behind the surface and still count as visible
 const ISO_AZIMUTH = Math.PI / 4;
 const ISO_POLAR = Math.acos(1 / Math.sqrt(3));
-const WIDTH = { room: [0.45, 0.7], truss: [0.4, 0.6], other: [0.75, 1.3] }; // [creases, outline]
 
 type Seg = [THREE.Vector3, THREE.Vector3];
-type Item = { cat: Cat; solids: THREE.BufferGeometry[]; wires: number[]; crease: number; outline: boolean };
+type Item = { group?: string; cat: Cat; solids: THREE.BufferGeometry[]; wires: number[]; crease: number; outline: boolean };
 
 /** Position-only, non-indexed copy so geometries from different sources merge. */
 function plain(g: THREE.BufferGeometry) {
@@ -202,7 +201,7 @@ async function buildScene() {
           const b = new THREE.Vector3().fromArray(part.wires, i + 3);
           if (wireCat(a, b) === cat) wires.push(...a.toArray(), ...b.toArray());
         }
-        if (solids.length || wires.length) items.push({ cat, solids, wires: moved(wires, M), crease: part.crease ?? 30, outline: true });
+        if (solids.length || wires.length) items.push({ group: id, cat, solids, wires: moved(wires, M), crease: part.crease ?? 30, outline: true });
       }
     }
     // The story's hardware at its key frame. Overlays (pulses, signs, light, battery marks) carry a colour.
@@ -218,7 +217,7 @@ async function buildScene() {
       const cat: Cat = sized(first, DOOR) || sized(first, DIAL) ? 'equipment' : 'robot'; // microwave door and dial
       const W = new THREE.Matrix4().multiplyMatrices(M, piece.node.matrixWorld);
       const solids = piece.parts.solids.map((g) => plain(g).applyMatrix4(W));
-      items.push({ cat, solids, wires: moved(piece.parts.wires, W), crease: piece.crease ?? 30, outline: true });
+      items.push({ group: id, cat, solids, wires: moved(piece.parts.wires, W), crease: piece.crease ?? 30, outline: true });
       if (cat !== 'robot') continue;
       if (id === 'rodeo') {
         const g = mergeGeometries(solids);
@@ -243,7 +242,7 @@ const topOf = (g: THREE.BufferGeometry) => {
   return new THREE.Vector3((b.min.x + b.max.x) / 2, b.max.y, (b.min.z + b.max.z) / 2);
 };
 
-type Label = { text: string; cat: Cat; at: THREE.Vector3 };
+type Label = { text: string; cat: Cat; at: THREE.Vector3; group: 'main' | 'rodeo' | 'once' };
 
 function labels(scene: Awaited<ReturnType<typeof buildScene>>): Label[] {
   const R = frameOf('rodeo');
@@ -258,19 +257,19 @@ function labels(scene: Awaited<ReturnType<typeof buildScene>>): Label[] {
   }
   const xMid = (-7.55 + 1.15) / 2; // the truss's middle beam along z (src/models.ts optitrackRig)
   return [
-    { text: 'OptiTrack truss', cat: 'truss', at: new THREE.Vector3(0.4, 2.724, 2.125) }, // front beam, top chord
-    { text: 'OptiTrack camera (1 of 16)', cat: 'camera', at: new THREE.Vector3(xMid, 2.35, ARENA.z0 + 0.6 * (ARENA.z1 - ARENA.z0)) }, // on the middle beam
-    { text: 'LED strip (along the truss)', cat: 'led', at: new THREE.Vector3(TRUSS.x[1] - LED_IN, LED_Y, -3) }, // right side
-    { text: 'Monitors', cat: 'display', at: r(0.28, RODEO.top + 0.46, -0.27) },
-    { text: 'Mobile robot with arm', cat: 'robot', at: topOf(scene.robot) },
-    { text: 'Wireless charger', cat: 'equipment', at: r(RODEO.charger.x, 0.56, -0.28) },
-    { text: 'Floor waste bin', cat: 'equipment', at: r(1.225, 0.352, 0.387) },
-    { text: 'Desk', cat: 'equipment', at: r(-0.3, RODEO.top + 0.001, 0.3) },
-    { text: 'Office chair', cat: 'equipment', at: r(0, 0.85, 0.98) },
-    { text: 'Microwave', cat: 'equipment', at: o(0.18, ONCE.top + 0.27, -0.07) },
-    { text: 'Robot arm', cat: 'robot', at: armTop },
-    { text: 'Control box', cat: 'equipment', at: o(0.47, ONCE.top + 0.071, 0.2) },
-    { text: 'Desk', cat: 'equipment', at: o(0.15, ONCE.top + 0.001, 0.3) },
+    { text: 'OptiTrack truss', cat: 'truss', group: 'main', at: new THREE.Vector3(0.4, 2.724, 2.125) }, // front beam, top chord
+    { text: 'OptiTrack camera (1 of 16)', cat: 'camera', group: 'main', at: new THREE.Vector3(xMid, 2.35, ARENA.z0 + 0.6 * (ARENA.z1 - ARENA.z0)) }, // on the middle beam
+    { text: 'LED strip (along the truss)', cat: 'led', group: 'main', at: new THREE.Vector3(TRUSS.x[1] - LED_IN, LED_Y, -3) }, // right side
+    { text: 'Monitors', cat: 'display', group: 'rodeo', at: r(0.28, RODEO.top + 0.46, -0.27) },
+    { text: 'Panther robot with arm', cat: 'robot', group: 'rodeo', at: topOf(scene.robot) },
+    { text: 'Wireless charger', cat: 'equipment', group: 'rodeo', at: r(RODEO.charger.x, 0.56, -0.28) },
+    { text: 'Floor waste bin', cat: 'equipment', group: 'rodeo', at: r(1.225, 0.352, 0.387) },
+    { text: 'Desk', cat: 'equipment', group: 'rodeo', at: r(-0.3, RODEO.top + 0.001, 0.3) },
+    { text: 'Office chair', cat: 'equipment', group: 'rodeo', at: r(0, 0.85, 0.98) },
+    { text: 'Microwave', cat: 'equipment', group: 'once', at: o(0.18, ONCE.top + 0.27, -0.07) },
+    { text: 'Robot arm', cat: 'robot', group: 'once', at: armTop },
+    { text: 'Control box', cat: 'equipment', group: 'once', at: o(0.47, ONCE.top + 0.071, 0.2) },
+    { text: 'Desk', cat: 'equipment', group: 'once', at: o(0.15, ONCE.top + 0.001, 0.3) },
   ];
 }
 
@@ -322,29 +321,33 @@ function render(renderer: THREE.WebGLRenderer, items: Item[], camera: THREE.Came
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
-async function drawView(renderer: THREE.WebGLRenderer, scene: Awaited<ReturnType<typeof buildScene>>, view: 'iso' | 'plan') {
-  const { items } = scene;
-  const toCamera = view === 'iso' ? new THREE.Vector3().setFromSphericalCoords(1, ISO_POLAR, ISO_AZIMUTH) : new THREE.Vector3(0, 1, 0);
-  const all = mergeGeometries(items.flatMap((i) => i.solids));
-  all.computeBoundingSphere();
-  const { center, radius } = all.boundingSphere!;
-  const camera = new THREE.OrthographicCamera();
-  if (view === 'plan') camera.up.set(0, 0, -1); // back wall at the top
-  camera.position.copy(center).addScaledVector(toCamera, radius * 4);
-  camera.lookAt(center);
-  camera.updateMatrixWorld();
+type Frame = { left: number; right: number; top: number; bottom: number };
+type Placed = Label & { ax: number; ay: number };
+type Widths = Record<'room' | 'truss' | 'other', number[]>;
+const MAIN_W: Widths = { room: [0.45, 0.7], truss: [0.4, 0.6], other: [1.0, 1.8] }; // objects heavier than the room
+const INSET_W: Widths = { room: [0.5, 0.8], truss: [0.4, 0.6], other: [0.9, 1.6] };
+const INSET_MAX = 4; // insets at most 4× the main view
+const INSET_PAD = 0.15; // metres around a group
+
+/** A group's or the rig's bounds in the camera's own (view) coordinates. */
+function fit(camera: THREE.Camera, geoms: THREE.BufferGeometry[], pad: number): Frame {
   const box = new THREE.Box3();
   const p = new THREE.Vector3();
-  const pos = all.getAttribute('position');
-  for (let i = 0; i < pos.count; i++) box.expandByPoint(p.fromBufferAttribute(pos, i).applyMatrix4(camera.matrixWorldInverse));
-  const pad = (box.max.x - box.min.x) * 0.01;
-  Object.assign(camera, { left: box.min.x - pad, right: box.max.x + pad, top: box.max.y + pad, bottom: box.min.y - pad });
-  Object.assign(camera, { near: -box.max.z - radius, far: -box.min.z + radius });
-  camera.updateProjectionMatrix();
-  all.dispose();
-  const unitsPerM = DRAW_W / (camera.right - camera.left);
-  const drawH = Math.round((camera.top - camera.bottom) * unitsPerM);
-  const W = Math.round(DRAW_W * SUPER);
+  for (const g of geoms) {
+    const pos = g.getAttribute('position');
+    for (let i = 0; i < pos.count; i++) box.expandByPoint(p.fromBufferAttribute(pos, i).applyMatrix4(camera.matrixWorldInverse));
+  }
+  return { left: box.min.x - pad, right: box.max.x + pad, top: box.max.y + pad, bottom: box.min.y - pad };
+}
+
+/**
+ * One drawing of `items` through `camera` (its frame already set), drawW units wide. Returns the line groups
+ * in local units (0..drawW, 0..drawH) and each label's anchor snapped to a visible pixel of its type.
+ */
+function panel(renderer: THREE.WebGLRenderer, items: Item[], camera: THREE.OrthographicCamera, toCamera: THREE.Vector3, drawW: number, widths: Widths, lbls: Label[], tag: string) {
+  const unitsPerM = drawW / (camera.right - camera.left);
+  const drawH = (camera.top - camera.bottom) * unitsPerM;
+  const W = Math.round(drawW * SUPER);
   const H = Math.round(drawH * SUPER);
 
   // A: what hides lines (no truss, no cameras). B: everything. C: everything but the truss.
@@ -373,6 +376,8 @@ async function drawView(renderer: THREE.WebGLRenderer, scene: Awaited<ReturnType
     }
     return far;
   };
+  // Off-frame stretches are dropped here too (a margin of 2 px; the clip path trims the rest).
+  const inFrame = (x: number, y: number) => x >= -2 && y >= -2 && x < W + 2 && y < H + 2;
   /** Visible stretches of segments, as SVG path data in drawing units. */
   const visible = (segs: Seg[], buf: Buffer, masked: boolean) => {
     let d = '';
@@ -393,7 +398,7 @@ async function drawView(renderer: THREE.WebGLRenderer, scene: Awaited<ReturnType
         const t = i / steps;
         const x = Math.round(pa.x + (pb.x - pa.x) * t - 0.5);
         const y = Math.round(pa.y + (pb.y - pa.y) * t - 0.5);
-        let shown = pa.d + (pb.d - pa.d) * t <= nearestFar(buf, x, y) + DEPTH_EPS;
+        let shown = inFrame(x, y) && pa.d + (pb.d - pa.d) * t <= nearestFar(buf, x, y) + DEPTH_EPS;
         if (shown && masked && x >= 0 && y >= 0 && x < W && y < H && C.id[y * W + x] === CAMERA_ID) shown = false; // cameras drawn over the truss
         if (shown && runStart < 0) runStart = i;
         if (!shown) flush(i);
@@ -403,7 +408,7 @@ async function drawView(renderer: THREE.WebGLRenderer, scene: Awaited<ReturnType
     return d;
   };
 
-  const paths: string[] = [];
+  const paths: Record<string, string> = {};
   for (const cat of CATS) {
     const creases: Seg[] = [];
     const outline: Seg[] = [];
@@ -412,23 +417,24 @@ async function drawView(renderer: THREE.WebGLRenderer, scene: Awaited<ReturnType
       creases.push(...toSegs(item.wires));
       if (item.outline && item.solids.length) outline.push(...silhouettes(mergeGeometries(item.solids), toCamera));
     }
+    if (!creases.length && !outline.length) continue;
     const buf = cat === 'truss' ? B : cat === 'camera' ? C : A;
-    const [wc, wo] = cat === 'room' ? WIDTH.room : cat === 'truss' ? WIDTH.truss : WIDTH.other;
+    const [wc, wo] = cat === 'room' ? widths.room : cat === 'truss' ? widths.truss : widths.other;
     const opacity = cat === 'room' ? 0.32 : 1;
-    paths.push(
-      `<g id="${cat}" fill="none" stroke="${COLOR[cat]}" stroke-opacity="${opacity}" stroke-linecap="round" stroke-linejoin="round">`,
+    paths[cat] = [
+      `<g class="${cat}" fill="none" stroke="${COLOR[cat]}" stroke-opacity="${opacity}" stroke-linecap="round" stroke-linejoin="round">`,
       `<path stroke-width="${wc}" d="${visible(creases, buf, cat === 'truss')}"/>`,
       `<path stroke-width="${wo}" d="${visible(outline, buf, cat === 'truss')}"/>`,
       '</g>',
-    );
+    ].join('\n');
   }
   // Room underneath all, then the truss, so everything else draws over it.
   const order: Cat[] = ['room', 'truss', 'led', 'display', 'equipment', 'robot', 'camera'];
-  const groups = order.map((cat) => paths.slice(CATS.indexOf(cat) * 4, CATS.indexOf(cat) * 4 + 4).join('\n'));
+  const groups = order.map((cat) => paths[cat] ?? '').join('\n');
 
   // Labels: snap each to the nearest visible pixel of its category (the truss against B, the rest against C).
   const problems: string[] = [];
-  const placed = labels(scene).map((l) => {
+  const placed: Placed[] = lbls.map((l) => {
     const buf = l.cat === 'truss' ? B : C;
     const want = CATS.indexOf(l.cat) + 1;
     const s = toScreen(l.at);
@@ -448,67 +454,154 @@ async function drawView(renderer: THREE.WebGLRenderer, scene: Awaited<ReturnType
         if (d2 < bestD) [best, bestD] = [[x, y], d2];
       }
     }
-    if (!best) problems.push(`${view}: "${l.text}" has no visible ${l.cat} pixel near its point`);
+    if (!best) problems.push(`${tag}: "${l.text}" has no visible ${l.cat} pixel near its point`);
     const [x, y] = best ?? [cx, cy];
-    return { ...l, ax: GUT + x / SUPER, ay: TOP + y / SUPER };
+    return { ...l, ax: x / SUPER, ay: y / SUPER };
   });
+  return { groups, placed, problems, drawH, unitsPerM };
+}
 
-  // Two label columns, each sorted top to bottom and spread to a minimum gap.
+/** Two label columns either side of a drawing at (ox, oy), each sorted top to bottom and spread to a minimum gap. */
+function labelColumns(placed: Placed[], ox: number, oy: number, drawW: number, drawH: number) {
   const GAP = 24;
-  const mid = GUT + DRAW_W / 2;
-  const labelSvg: string[] = [];
+  const out: string[] = [];
   for (const left of [true, false]) {
-    const side = placed.filter((l) => (l.ax < mid) === left).sort((a, b) => a.ay - b.ay);
-    const ys = side.map((l) => l.ay);
+    const side = placed.filter((l) => (l.ax < drawW / 2) === left).sort((a, b) => a.ay - b.ay);
+    const ys = side.map((l) => oy + l.ay);
     for (let i = 1; i < ys.length; i++) ys[i] = Math.max(ys[i], ys[i - 1] + GAP);
-    const maxY = TOP + drawH;
+    const maxY = oy + drawH;
     for (let i = ys.length - 1; i >= 0; i--) ys[i] = Math.min(ys[i], i === ys.length - 1 ? maxY : ys[i + 1] - GAP);
-    for (let i = 0; i < ys.length; i++) ys[i] = Math.max(ys[i], i === 0 ? TOP : ys[i - 1] + GAP);
+    for (let i = 0; i < ys.length; i++) ys[i] = Math.max(ys[i], i === 0 ? oy : ys[i - 1] + GAP);
     side.forEach((l, i) => {
-      const lx = left ? GUT - 14 : TOTAL_W - GUT + 14;
+      const ax = ox + l.ax;
+      const ay = oy + l.ay;
+      const lx = left ? ox - 14 : ox + drawW + 14;
       const tx = left ? lx - 8 : lx + 8;
       const c = COLOR[l.cat];
-      labelSvg.push(
-        `<polyline fill="none" stroke="${c}" stroke-width="0.9" points="${r1(l.ax)},${r1(l.ay)} ${r1(lx)},${r1(ys[i])} ${r1(tx)},${r1(ys[i])}"/>`,
-        `<circle cx="${r1(l.ax)}" cy="${r1(l.ay)}" r="2.6" fill="${c}" stroke="#fff" stroke-width="0.8"/>`,
+      out.push(
+        `<polyline fill="none" stroke="${c}" stroke-width="0.9" points="${r1(ax)},${r1(ay)} ${r1(lx)},${r1(ys[i])} ${r1(tx)},${r1(ys[i])}"/>`,
+        `<circle cx="${r1(ax)}" cy="${r1(ay)}" r="2.6" fill="${c}" stroke="#fff" stroke-width="0.8"/>`,
         `<text x="${r1(left ? tx - 4 : tx + 4)}" y="${r1(ys[i] + 4.5)}" text-anchor="${left ? 'end' : 'start'}">${esc(l.text)}</text>`,
       );
     });
   }
+  return out.join('\n');
+}
 
-  const totalH = TOP + drawH + BOTTOM;
-  const by = TOP + drawH + 40;
+const INSETS = [
+  { group: 'rodeo', letter: 'A' },
+  { group: 'once', letter: 'B' },
+] as const;
+const FRAME_INK = '#666';
+
+async function drawView(renderer: THREE.WebGLRenderer, scene: Awaited<ReturnType<typeof buildScene>>, view: 'iso' | 'plan') {
+  const { items } = scene;
+  const toCamera = view === 'iso' ? new THREE.Vector3().setFromSphericalCoords(1, ISO_POLAR, ISO_AZIMUTH) : new THREE.Vector3(0, 1, 0);
+  const all = items.flatMap((i) => i.solids);
+  const merged = mergeGeometries(all);
+  merged.computeBoundingSphere();
+  const { center, radius } = merged.boundingSphere!;
+  const camera = new THREE.OrthographicCamera();
+  if (view === 'plan') camera.up.set(0, 0, -1); // back wall at the top
+  camera.position.copy(center).addScaledVector(toCamera, radius * 4);
+  camera.lookAt(center);
+  camera.updateMatrixWorld();
+  Object.assign(camera, { near: 3 * radius - radius, far: 5 * radius + radius }); // the camera is 4 radii out
+  merged.dispose();
+  const setFrame = (f: Frame) => {
+    Object.assign(camera, f);
+    camera.updateProjectionMatrix();
+  };
+  const all3 = labels(scene);
+  const problems: string[] = [];
+  const parts: string[] = [];
+  let y = TOP;
+
+  // Main view: framed on the rig (truss, cameras, LED) and the two groups; the room is cut at the edges.
+  const rigFrame = fit(camera, items.filter((i) => i.group || i.cat === 'truss' || i.cat === 'camera' || i.cat === 'led').flatMap((i) => i.solids), INSET_PAD + 0.05);
+  setFrame(rigFrame);
+  const main = panel(renderer, items, camera, toCamera, DRAW_W, MAIN_W, all3.filter((l) => l.group === 'main'), `${view} main`);
+  problems.push(...main.problems);
+  const mainY = y;
+  parts.push(
+    `<clipPath id="clip-main"><rect x="0" y="0" width="${DRAW_W}" height="${r1(main.drawH)}"/></clipPath>`,
+    `<g transform="translate(${GUT} ${mainY})" clip-path="url(#clip-main)">`, main.groups, '</g>',
+    `<g font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#333">`, labelColumns(main.placed, GUT, mainY, DRAW_W, main.drawH), '</g>',
+  );
+  y += main.drawH + 60;
+
+  // Detail insets: each group alone (room faint, no rig), up to INSET_MAX × the main view.
+  const insetItems = (group: string) => items.filter((i) => i.cat === 'room' || i.group === group);
+  for (const { group, letter } of INSETS) {
+    const f = fit(camera, items.filter((i) => i.group === group).flatMap((i) => i.solids), INSET_PAD);
+    const fw = f.right - f.left;
+    const upm = Math.min(DRAW_W / fw, INSET_MAX * main.unitsPerM);
+    const w = fw * upm;
+    setFrame(f);
+    const p = panel(renderer, insetItems(group), camera, toCamera, w, INSET_W, all3.filter((l) => l.group === group), `${view} detail ${letter}`);
+    problems.push(...p.problems);
+    const ox = GUT + (DRAW_W - w) / 2;
+    const titleY = y;
+    y += 14;
+    const zoom = upm / main.unitsPerM;
+    // Where the inset sits in the main view.
+    const bx = GUT + (f.left - rigFrame.left) * main.unitsPerM;
+    const by = mainY + (rigFrame.top - f.top) * main.unitsPerM;
+    const bw = fw * main.unitsPerM;
+    const bh = (f.top - f.bottom) * main.unitsPerM;
+    // Connector: from the box's outer side, out to the sheet margin, down to the inset's title.
+    const leftSide = bx + bw / 2 < GUT + DRAW_W / 2;
+    const mx = leftSide ? 18 : TOTAL_W - 18;
+    const sx = leftSide ? bx : bx + bw;
+    const tx = leftSide ? ox - 4 : ox + w + 4;
+    parts.push(
+      `<g fill="none" stroke="${FRAME_INK}" stroke-width="0.8">`,
+      `<rect x="${r1(bx)}" y="${r1(by)}" width="${r1(bw)}" height="${r1(bh)}"/>`,
+      `<polyline stroke-dasharray="3 3" points="${r1(sx)},${r1(by + bh / 2)} ${mx},${r1(by + bh / 2)} ${mx},${r1(titleY - 4)} ${r1(tx)},${r1(titleY - 4)}"/>`,
+      `<rect x="${r1(ox)}" y="${r1(y)}" width="${r1(w)}" height="${r1(p.drawH)}"/>`,
+      '</g>',
+      `<g font-family="Helvetica, Arial, sans-serif" fill="#333">`,
+      `<text x="${r1(bx + (leftSide ? -4 : bw + 4))}" y="${r1(by - 4)}" font-size="13" font-weight="bold" text-anchor="${leftSide ? 'end' : 'start'}">${letter}</text>`,
+      `<text x="${r1(leftSide ? ox : ox + w)}" y="${r1(titleY)}" font-size="13" text-anchor="${leftSide ? 'start' : 'end'}"><tspan font-weight="bold">Detail ${letter}</tspan> (${zoom.toFixed(1)}× the main view)</text>`,
+      '</g>',
+      `<clipPath id="clip-${letter}"><rect x="0" y="0" width="${r1(w)}" height="${r1(p.drawH)}"/></clipPath>`,
+      `<g transform="translate(${r1(ox)} ${r1(y)})" clip-path="url(#clip-${letter})">`, p.groups, '</g>',
+      `<g font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#333">`, labelColumns(p.placed, ox, y, w, p.drawH), '</g>',
+    );
+    y += p.drawH + 50;
+  }
+
+  const legendY = y;
+  const totalH = legendY + BOTTOM - 40;
   const legend = LEGEND.map(([cat, text], i) => {
-    const y = by + 16 + i * 19;
+    const ly = legendY + 16 + i * 19;
     const op = cat === 'room' ? 0.32 : 1;
-    return `<line x1="${GUT}" y1="${y}" x2="${GUT + 26}" y2="${y}" stroke="${COLOR[cat]}" stroke-opacity="${op}" stroke-width="2.2"/><text x="${GUT + 34}" y="${y + 4}">${esc(text)}</text>`;
+    return `<line x1="${GUT}" y1="${ly}" x2="${GUT + 26}" y2="${ly}" stroke="${COLOR[cat]}" stroke-opacity="${op}" stroke-width="2.2"/><text x="${GUT + 34}" y="${ly + 4}">${esc(text)}</text>`;
   }).join('\n');
   let scale = '';
   if (view === 'plan') {
     const n = 4;
-    const sx = TOTAL_W - GUT - n * unitsPerM;
-    const sy = by + 20;
-    scale = Array.from({ length: n }, (_, i) => `<rect x="${r1(sx + i * unitsPerM)}" y="${sy}" width="${r1(unitsPerM)}" height="6" fill="${i % 2 ? '#fff' : '#333'}" stroke="#333" stroke-width="0.8"/>`).join('')
-      + Array.from({ length: n + 1 }, (_, i) => `<text x="${r1(sx + i * unitsPerM)}" y="${sy + 22}" text-anchor="middle">${i}${i === n ? ' m' : ''}</text>`).join('')
-      + `<text x="${r1(sx)}" y="${sy - 8}">Scale</text>`;
+    const u = main.unitsPerM;
+    const sx = TOTAL_W - GUT - n * u;
+    const sy = legendY + 20;
+    scale = Array.from({ length: n }, (_, i) => `<rect x="${r1(sx + i * u)}" y="${sy}" width="${r1(u)}" height="6" fill="${i % 2 ? '#fff' : '#333'}" stroke="#333" stroke-width="0.8"/>`).join('')
+      + Array.from({ length: n + 1 }, (_, i) => `<text x="${r1(sx + i * u)}" y="${sy + 22}" text-anchor="middle">${i}${i === n ? ' m' : ''}</text>`).join('')
+      + `<text x="${r1(sx)}" y="${sy - 8}">Scale (main view)</text>`;
   }
   const title = view === 'iso' ? 'Isometric view' : 'Plan view, from above';
   const svg = [
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${TOTAL_W} ${totalH}" width="${TOTAL_W}" height="${totalH}">`,
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${TOTAL_W} ${r1(totalH)}" width="${TOTAL_W}" height="${r1(totalH)}">`,
     `<title>CyPhy Life Lab: ${title}</title>`,
-    `<rect width="${TOTAL_W}" height="${totalH}" fill="#ffffff"/>`,
+    `<rect width="${TOTAL_W}" height="${r1(totalH)}" fill="#ffffff"/>`,
     `<g font-family="Helvetica, Arial, sans-serif" fill="#333">`,
     `<text x="${GUT}" y="34" font-size="22" font-weight="bold">CyPhy Life Lab</text>`,
     `<text x="${GUT}" y="58" font-size="14">${title}</text>`,
     '</g>',
-    `<g transform="translate(${GUT} ${TOP})">`,
-    ...groups,
-    '</g>',
+    ...parts,
     `<g font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#333">`,
-    ...labelSvg,
     legend,
     scale,
-    `<text x="${GUT}" y="${totalH - 14}" font-size="10" fill="#777">Drawn from the lab's 3D model (traced from a scan; some sizes are estimates). Hidden lines removed; the truss is drawn see-through.</text>`,
+    `<text x="${GUT}" y="${r1(totalH - 14)}" font-size="10" fill="#777">Drawn from the lab's 3D model (traced from a scan; some sizes are estimates). Hidden lines removed; the truss is drawn see-through. Details A and B show their objects without the truss.</text>`,
     '</g></svg>',
   ].join('\n');
 

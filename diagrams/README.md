@@ -9,7 +9,13 @@ only `index.html`, so nothing here ships.
 | `lab-iso.svg`, `lab-iso.png` | Isometric view at the site's default angle |
 | `lab-plan.svg`, `lab-plan.png` | Top-down plan with a 4 m scale bar |
 
-PNGs are 4250 px wide. The SVGs are vector, with one `<g>` per object type (`truss`, `camera`, `led`, `display`,
+Each sheet has a main view, framed on the truss (the room is cut at the edges), labelled only for the truss, a
+camera and the LED strip, and two detail insets below it at up to 4× the main view: **A** the mobile-robot corner
+(robot, charger, bin, desk, monitors, chair) and **B** the microwave desk (arm, microwave, control box, desk). Each
+inset is boxed in the main view and joined to it by a dashed line; the object labels are in the insets, which leave
+out the truss. Object lines are drawn heavier than the room.
+
+PNGs are 4250 px wide. The SVGs are vector, with a `<g>` per object type (`truss`, `camera`, `led`, `display`,
 `robot`, `equipment`, `room`).
 
 ## Re-render
@@ -30,7 +36,7 @@ Only these objects, coloured by type:
 - **LED strip:** drawn in the diagram only (the site's scene has none here): a ring along the inner face of the truss's
   four outer top chords. The site's cabinet strip (iTrash) isn't drawn.
 - **Displays:** the two monitors.
-- **Robots:** the mobile robot with its arm, and the robot arm by the microwave.
+- **Robots:** the Panther robot with its arm, and the robot arm by the microwave.
 - **Furniture and equipment:** the wireless charger, the floor waste bin, two desks, the office chair, the
   microwave and the control box.
 - **Room:** the floor, the walls and the base, faint.
