@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { crc32 } from 'node:zlib';
 import { createServer } from 'vite';
 
 const OUT = 'diagrams';
@@ -20,6 +21,21 @@ const chromePath = CHROMES.find((p) => existsSync(p));
 if (!chromePath) {
   console.error('Chrome not found; set CHROME_PATH.');
   process.exit(1);
+}
+
+/** A PNG with a pHYs chunk saying it is `widthMm` wide (inserted after IHDR; the canvas writes none). */
+function withSize(png, widthMm) {
+  const ppm = Math.round(png.readUInt32BE(16) / (widthMm / 1000));
+  const body = Buffer.alloc(13);
+  body.write('pHYs', 0);
+  body.writeUInt32BE(ppm, 4);
+  body.writeUInt32BE(ppm, 8);
+  body[12] = 1; // metres
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(9);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(body));
+  return Buffer.concat([png.subarray(0, 33), len, body, crc, png.subarray(33)]);
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -70,16 +86,28 @@ try {
     result = await evaluate('window.__diagrams && JSON.stringify(window.__diagrams)');
   }
   if (!result) throw new Error('Timed out waiting for the diagrams.');
-  sock.close();
 
   const diagrams = JSON.parse(result);
   const problems = diagrams.flatMap((d) => d.problems);
   if (problems.length) throw new Error(`Labels that point at nothing:\n${problems.join('\n')}`);
+  const pngOf = (url, mm) => (mm ? withSize : (b) => b)(Buffer.from(url.split(',')[1], 'base64'), mm?.[0]);
   for (const d of diagrams) {
     writeFileSync(join(OUT, `${d.name}.svg`), d.svg);
-    writeFileSync(join(OUT, `${d.name}.png`), Buffer.from(d.png.split(',')[1], 'base64'));
+    writeFileSync(join(OUT, `${d.name}.png`), pngOf(d.png, d.mm));
     console.log(`${OUT}/${d.name}.svg (${(d.svg.length / 1024).toFixed(0)} KB) + ${OUT}/${d.name}.png`);
+    if (!d.mm) continue;
+    // A figure sized in mm: also a 300 dpi PNG at that width and a vector PDF of the SVG (Chrome's print).
+    const [w, h] = d.mm;
+    writeFileSync(join(OUT, `${d.name}-${w}mm.png`), pngOf(d.png180, d.mm));
+    await send('Page.navigate', { url: 'about:blank' });
+    await sleep(300);
+    const html = `<style>@page{size:${w}mm ${h}mm;margin:0}html,body{margin:0}svg{display:block}</style>${d.svg}`;
+    await evaluate(`document.open();document.write(${JSON.stringify(html)});document.close();`);
+    const pdf = await send('Page.printToPDF', { preferCSSPageSize: true, printBackground: true, pageRanges: '1' });
+    writeFileSync(join(OUT, `${d.name}.pdf`), Buffer.from(pdf.data, 'base64'));
+    console.log(`${OUT}/${d.name}-${w}mm.png (300 dpi) + ${OUT}/${d.name}.pdf`);
   }
+  sock.close();
 } finally {
   const exited = new Promise((r) => chrome.once('exit', r));
   chrome.kill();

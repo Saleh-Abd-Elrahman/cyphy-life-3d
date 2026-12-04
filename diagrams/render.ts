@@ -19,8 +19,8 @@ import { ARENA, boxGeometry, buildRoom, glass, walls } from '../src/room';
 import type { Project } from '../src/ui';
 
 // Object types; truss and camera share a colour but differ in what hides them.
-type Cat = 'room' | 'truss' | 'camera' | 'led' | 'display' | 'robot' | 'equipment';
-const CATS: Cat[] = ['room', 'truss', 'camera', 'led', 'display', 'robot', 'equipment'];
+type Cat = 'room' | 'truss' | 'camera' | 'led' | 'display' | 'robot' | 'equipment' | 'grid';
+const CATS: Cat[] = ['room', 'truss', 'camera', 'led', 'display', 'robot', 'equipment', 'grid'];
 const COLOR: Record<Cat, string> = {
   room: '#333333',
   truss: '#1769d1', // the site's highlight blue
@@ -29,6 +29,7 @@ const COLOR: Record<Cat, string> = {
   display: '#7b3fc4',
   robot: '#c8323c',
   equipment: '#1f8a70',
+  grid: '#cccccc', // floor grid (lab-scene only)
 };
 const LEGEND: [Cat, string][] = [
   ['camera', 'OptiTrack (truss and cameras)'],
@@ -330,7 +331,10 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
 type Frame = { left: number; right: number; top: number; bottom: number };
 type Placed = Label & { ax: number; ay: number };
-type Widths = Record<'room' | 'truss' | 'other', number[]>;
+type Widths = Record<'room' | 'truss' | 'other', number[]> & { grid?: number };
+/** How a panel's lines look: widths, a colour per type, and the room's opacity. */
+type Look = { widths: Widths; ink: Record<Cat, string>; roomOpacity: number };
+const sheetLook = (widths: Widths): Look => ({ widths, ink: COLOR, roomOpacity: 0.32 });
 const MAIN_W: Widths = { room: [0.45, 0.7], truss: [0.4, 0.6], other: [1.0, 1.8] }; // objects heavier than the room
 const INSET_W: Widths = { room: [0.5, 0.8], truss: [0.4, 0.6], other: [0.9, 1.6] };
 const INSET_MAX = 4; // insets at most 4× the main view
@@ -351,7 +355,8 @@ function fit(camera: THREE.Camera, geoms: THREE.BufferGeometry[], pad: number): 
  * One drawing of `items` through `camera` (its frame already set), drawW units wide. Returns the line groups
  * in local units (0..drawW, 0..drawH) and each label's anchor snapped to a visible pixel of its type.
  */
-function panel(renderer: THREE.WebGLRenderer, items: Item[], camera: THREE.OrthographicCamera, toCamera: THREE.Vector3, drawW: number, widths: Widths, lbls: Label[], tag: string, sup = SUPER) {
+function panel(renderer: THREE.WebGLRenderer, items: Item[], camera: THREE.OrthographicCamera, toCamera: THREE.Vector3, drawW: number, look: Look, lbls: Label[], tag: string, sup = SUPER) {
+  const { widths, ink } = look;
   const unitsPerM = drawW / (camera.right - camera.left);
   const drawH = (camera.top - camera.bottom) * unitsPerM;
   const W = Math.round(drawW * sup);
@@ -426,17 +431,17 @@ function panel(renderer: THREE.WebGLRenderer, items: Item[], camera: THREE.Ortho
     }
     if (!creases.length && !outline.length) continue;
     const buf = cat === 'truss' ? B : cat === 'camera' ? C : A;
-    const [wc, wo] = cat === 'room' ? widths.room : cat === 'truss' ? widths.truss : widths.other;
-    const opacity = cat === 'room' ? 0.32 : 1;
+    const [wc, wo] = cat === 'grid' ? [widths.grid ?? widths.room[0], 0] : cat === 'room' ? widths.room : cat === 'truss' ? widths.truss : widths.other;
+    const opacity = cat === 'room' ? look.roomOpacity : 1;
     paths[cat] = [
-      `<g class="${cat}" fill="none" stroke="${COLOR[cat]}" stroke-opacity="${opacity}" stroke-linecap="round" stroke-linejoin="round">`,
+      `<g class="${cat}" fill="none" stroke="${ink[cat]}" stroke-opacity="${opacity}" stroke-linecap="round" stroke-linejoin="round">`,
       `<path stroke-width="${wc}" d="${visible(creases, buf, cat === 'truss')}"/>`,
       `<path stroke-width="${wo}" d="${visible(outline, buf, cat === 'truss')}"/>`,
       '</g>',
     ].join('\n');
   }
   // Room underneath all, then the truss, so everything else draws over it.
-  const order: Cat[] = ['room', 'truss', 'led', 'display', 'equipment', 'robot', 'camera'];
+  const order: Cat[] = ['grid', 'room', 'truss', 'led', 'display', 'equipment', 'robot', 'camera'];
   const groups = order.map((cat) => paths[cat] ?? '').join('\n');
 
   // Labels: snap each to the nearest visible pixel of its category (the truss against B, the rest against C).
@@ -465,7 +470,16 @@ function panel(renderer: THREE.WebGLRenderer, items: Item[], camera: THREE.Ortho
     const [x, y] = best ?? [cx, cy];
     return { ...l, ax: x / sup, ay: y / sup };
   });
-  return { groups, placed, problems, drawH, unitsPerM };
+  // Whether a point (drawing units) is covered by an object (not the room or the floor grid): for placing callouts.
+  const ROOM_ID = CATS.indexOf('room') + 1;
+  const occupied = (x: number, y: number) => {
+    const px = Math.floor(x * sup);
+    const py = Math.floor(y * sup);
+    if (px < 0 || py < 0 || px >= W || py >= H) return false;
+    const i = B.id[py * W + px];
+    return i !== 0 && i !== ROOM_ID;
+  };
+  return { groups, placed, problems, drawH, unitsPerM, occupied };
 }
 
 /** Two label columns either side of a drawing at (ox, oy), each sorted top to bottom and spread to a minimum gap. */
@@ -532,7 +546,7 @@ async function drawView(renderer: THREE.WebGLRenderer, scene: Awaited<ReturnType
   // Main view: framed on the rig (truss, cameras, LED) and the two groups; the room is cut at the edges.
   const rigFrame = fit(camera, items.filter((i) => i.group || i.cat === 'truss' || i.cat === 'camera' || i.cat === 'led').flatMap((i) => i.solids), INSET_PAD + 0.05);
   setFrame(rigFrame);
-  const main = panel(renderer, items, camera, toCamera, DRAW_W, MAIN_W, all3.filter((l) => l.group === 'main'), `${view} main`);
+  const main = panel(renderer, items, camera, toCamera, DRAW_W, sheetLook(MAIN_W), all3.filter((l) => l.group === 'main'), `${view} main`);
   problems.push(...main.problems);
   const mainY = y;
   parts.push(
@@ -550,7 +564,7 @@ async function drawView(renderer: THREE.WebGLRenderer, scene: Awaited<ReturnType
     const upm = Math.min(DRAW_W / fw, INSET_MAX * main.unitsPerM);
     const w = fw * upm;
     setFrame(f);
-    const p = panel(renderer, insetItems(group), camera, toCamera, w, INSET_W, all3.filter((l) => l.group === group), `${view} detail ${letter}`);
+    const p = panel(renderer, insetItems(group), camera, toCamera, w, sheetLook(INSET_W), all3.filter((l) => l.group === group), `${view} detail ${letter}`);
     problems.push(...p.problems);
     const ox = GUT + (DRAW_W - w) / 2;
     const titleY = y;
@@ -621,13 +635,13 @@ async function drawView(renderer: THREE.WebGLRenderer, scene: Awaited<ReturnType
 }
 
 /** The sheet as a PNG_W-wide PNG data URL. */
-async function toPng(svg: string, totalH: number, sheetW = TOTAL_W) {
+async function toPng(svg: string, totalH: number, sheetW = TOTAL_W, pxW = (sheetW * PNG_W) / TOTAL_W) {
   const img = new Image();
   img.src = `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(svg)))}`;
   await img.decode();
   const canvas = document.createElement('canvas');
-  canvas.width = Math.round((sheetW * PNG_W) / TOTAL_W); // the same px per unit on every sheet
-  canvas.height = Math.round((totalH * PNG_W) / TOTAL_W);
+  canvas.width = Math.round(pxW); // by default the same px per unit on every sheet
+  canvas.height = Math.round((totalH * pxW) / sheetW);
   const ctx = canvas.getContext('2d')!;
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -644,7 +658,7 @@ const STAGE = { x0: -3.4, x1: 3.0, z0: -3.4, z1: 3.0, wallH: 2.8, wallT: 0.12 };
 // Footprint centre (x, z) of each object or group of objects. The viewer looks from +x +z:
 // screen right is +x -z, nearer is +x +z.
 const PLACE = {
-  workstation: [1.45, 1.75], // desk, chair, monitors: foreground centre
+  workstation: [1.8, 1.45], // desk, chair, monitors: foreground centre, clear of the truss's front tower
   // Under the truss, each placed so that on screen it is below the front beams and off the front tower
   // (an object of height h stays below a front beam if its far side is within 2.45 - h m of that beam).
   bin: [-2.5, 1.95],
@@ -715,19 +729,17 @@ function trussSection() {
   return { solids, wires, cams, heads };
 }
 
-/** A camera on a wall arm over a point, looking down at it. */
-function wallCamera(over: THREE.Vector3) {
-  const y = 2.45;
-  const head = V(over.x, y - 0.26, over.z);
-  const dir = over.clone().sub(head).normalize();
+/** A camera on a ceiling drop rod straight above a point, looking down at it (the ceiling isn't drawn). */
+function ceilingCamera(over: THREE.Vector3) {
+  const top = STAGE.wallH;
+  const head = V(over.x, 2.1, over.z);
   return {
     head,
     solids: [
-      bx(0.12, 0.12, 0.02, over.x, y, STAGE.z0 + 0.01), // wall plate
-      rodG(V(over.x, y, STAGE.z0), V(over.x, y, over.z), 0.018), // arm
-      rodG(V(over.x, y, over.z), V(over.x, y - 0.17, over.z), 0.014), // drop
-      new THREE.BoxGeometry(0.09, 0.07, 0.15).lookAt(dir).translate(head.x, head.y, head.z), // body
-      rodG(head.clone().addScaledVector(dir, 0.07), head.clone().addScaledVector(dir, 0.11), 0.032), // lens
+      bx(0.18, 0.02, 0.18, over.x, top - 0.01, over.z), // ceiling plate
+      rodG(V(over.x, top - 0.02, over.z), V(over.x, head.y + 0.075, over.z), 0.016), // drop rod
+      bx(0.1, 0.15, 0.08, head.x, head.y, head.z), // body, lens down
+      rodG(V(head.x, head.y - 0.075, head.z), V(head.x, head.y - 0.12, head.z), 0.032), // lens
     ],
   };
 }
@@ -770,8 +782,14 @@ function stage(scene: Awaited<ReturnType<typeof buildScene>>) {
   const rig = trussSection();
   items.push({ cat: 'truss', solids: rig.solids, wires: rig.wires, crease: 30, outline: true });
   const onceDesk = boxes.get('once')!.getCenter(new THREE.Vector3()).add(offset('once'));
-  const cam = wallCamera(V(onceDesk.x, 0.75, onceDesk.z));
-  items.push({ cat: 'camera', solids: [...rig.cams, ...cam.solids], wires: [], crease: 30, outline: true });
+  const cam = ceilingCamera(V(onceDesk.x, 0.75, onceDesk.z));
+  items.push({ cat: 'camera', solids: rig.cams, wires: [], crease: 30, outline: true });
+  items.push({ cat: 'equipment', solids: cam.solids, wires: [], crease: 30, outline: true }); // not OptiTrack
+  // A subtle floor grid, every 0.5 m (wires only: hidden by what stands on it).
+  const grid: number[] = [];
+  for (let x = Math.ceil(x0 / 0.5) * 0.5; x < x1; x += 0.5) grid.push(x, 0.002, z0, x, 0.002, z1);
+  for (let z = Math.ceil(z0 / 0.5) * 0.5; z < z1; z += 0.5) grid.push(x0, 0.002, z, x1, 0.002, z);
+  items.push({ cat: 'grid', solids: [], wires: grid, crease: 30, outline: false });
   // The LED strip along the top of both back walls, on their inner faces.
   const ledY = H - 0.1;
   items.push({
@@ -789,67 +807,213 @@ function stage(scene: Awaited<ReturnType<typeof buildScene>>) {
   });
 
   for (const i of items) i.solids = i.solids.map((g) => (g.index || Object.keys(g.attributes).length > 1 ? plain(g) : g));
-  const rename: Partial<Record<string, string>> = { 'Wireless charger': 'Smart charger' };
+  const rename = (l: Label) => (l.text === 'Wireless charger' ? 'Smart charger' : l.text === 'Desk' ? (l.group === 'rodeo' ? 'Researcher desk' : 'Desk (robot arm)') : l.text);
   const lbls: Label[] = labels(scene)
     .filter((l) => l.obj)
-    .map((l) => ({ ...l, text: rename[l.text] ?? l.text, at: l.at.clone().add(offset(unitOf(l.group, l.obj))) }));
+    .map((l) => ({ ...l, text: rename(l), at: l.at.clone().add(offset(unitOf(l.group, l.obj))) }));
   const { x: [rx0, rx1], z: [, rz1], y: RY, s: RS } = RIG;
   lbls.push(
     { text: 'OptiTrack truss', cat: 'truss', group: 'main', at: V((rx0 + rx1) / 2 + 0.2, RY + RS, rz1 + RS / 2) },
     { text: 'OptiTrack camera', cat: 'camera', group: 'main', at: rig.heads[3] },
-    { text: 'Camera', cat: 'camera', group: 'main', at: cam.head },
+    { text: 'Camera', cat: 'equipment', group: 'main', at: cam.head },
     { text: 'LED strip', cat: 'led', group: 'main', at: V(x0 + 0.03, ledY, -2.2) },
     { text: 'TVs', cat: 'display', group: 'main', at: V(TVS[0] + 0.3, TV.y + 0.15, z0 + 0.03 + TV.d + 0.004) },
   );
   return { items, lbls };
 }
 
+// Research-figure style for lab-scene: two accents (OptiTrack, robots), the rest near-black, the room grey.
+const PAPER_INK: Record<Cat, string> = {
+  room: '#8c8c8c', grid: '#d4d4d4', truss: '#2a6db5', camera: '#2a6db5', led: '#1a1a1a',
+  display: '#1a1a1a', robot: '#c4412b', equipment: '#1a1a1a',
+};
+/** The numbered key, in callout order (labels match stage()'s label texts). */
+const KEY = [
+  'Researcher desk', 'Monitors', 'Office chair', 'Floor waste bin', 'Smart charger', 'Panther robot with arm',
+  'OptiTrack truss', 'OptiTrack camera', 'Microwave', 'Robot arm', 'Control box', 'Camera', 'LED strip', 'TVs',
+  'Desk (robot arm)',
+];
+const CAPTION = [
+  'Experimental setup of the CyPhy Life lab (isometric view, hidden lines removed; the truss is drawn see-through).',
+  'An OptiTrack motion-capture truss (7) with cameras (8) spans the mobile-robot area: a Panther robot with arm (6), a smart charger (5) and a floor waste bin (4).',
+  'A robot arm (10) works at a microwave (9) with its control box (11) on a desk (15), under a ceiling-mounted camera (12).',
+  'In front, the researcher desk (1) with monitors (2) and an office chair (3); an LED strip (13) runs along the top of the walls and two TVs (14) hang on the back wall.',
+  'Objects are drawn from the lab\'s 3D models; the arrangement is staged and some sizes are estimates. The floor grid is 0.5 m.',
+].join(' ');
+const FIG_MM = 180; // figure width
+const FONT = 'Helvetica, Arial, sans-serif';
+
+type Mark = { n: number; ax: number; ay: number; cx: number; cy: number; ex: number; ey: number };
+
+const distToSeg = (px: number, py: number, ax: number, ay: number, bx2: number, by: number) => {
+  const dx = bx2 - ax;
+  const dy = by - ay;
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(px - ax - t * dx, py - ay - t * dy);
+};
+const crosses = (a: number[], b: number[], c: number[], d: number[]) => {
+  const o = (p: number[], q: number[], r: number[]) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
+  return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0;
+};
+
+/**
+ * A circled number next to each anchor on a short leader: of 16 directions × 4 lengths, the spot whose circle
+ * and leader cover the least of the drawing and clear the callouts already placed (greedy, in key order).
+ * ponytail: greedy search, no global optimisation; fine for ~15 callouts.
+ */
+function placeCallouts(anchors: { n: number; ax: number; ay: number }[], occupied: (x: number, y: number) => boolean, W: number, H: number, MM: number, R: number): Mark[] {
+  const marks: Mark[] = [];
+  for (const a of anchors) {
+    let best: Mark | null = null;
+    let bestScore = Infinity;
+    for (const dist of [5.5, 7.5, 10, 13]) {
+      for (let k = 0; k < 16; k++) {
+        const t = (k / 16) * 2 * Math.PI;
+        const [cos, sin] = [Math.cos(t), Math.sin(t)];
+        const cx = a.ax + cos * dist * MM;
+        const cy = a.ay + sin * dist * MM;
+        if (cx < R + MM || cy < R + MM || cx > W - R - MM || cy > H - R - MM) continue;
+        if (marks.some((m) => Math.hypot(m.cx - cx, m.cy - cy) < 2 * R + 1.5 * MM)) continue;
+        const ex = cx - cos * R;
+        const ey = cy - sin * R;
+        let hit = 0;
+        let n = 0;
+        for (let dy = -1; dy <= 1; dy += 0.2) for (let dx = -1; dx <= 1; dx += 0.2) {
+          if (dx * dx + dy * dy > 1) continue;
+          n++;
+          if (occupied(cx + dx * (R + 0.6 * MM), cy + dy * (R + 0.6 * MM))) hit++;
+        }
+        let lh = 0;
+        let ln = 0;
+        for (let s = 1.2 * MM; s < dist * MM - R; s += 0.25 * MM) {
+          ln++;
+          if (occupied(a.ax + cos * s, a.ay + sin * s)) lh++;
+        }
+        let clash = 0;
+        for (const m of marks) {
+          if (crosses([a.ax, a.ay], [ex, ey], [m.ax, m.ay], [m.ex, m.ey])) clash++;
+          if (distToSeg(cx, cy, m.ax, m.ay, m.ex, m.ey) < R + 0.8 * MM) clash++;
+          if (distToSeg(m.cx, m.cy, a.ax, a.ay, ex, ey) < R + 0.8 * MM) clash++;
+          if (Math.hypot(m.ax - cx, m.ay - cy) < R + 1.5 * MM) clash++; // over another object's anchor
+        }
+        const score = (10 * hit) / n + (ln ? (3 * lh) / ln : 0) + 6 * clash + 0.08 * dist;
+        if (score < bestScore) [best, bestScore] = [{ ...a, cx, cy, ex, ey }, score];
+      }
+    }
+    if (best) marks.push(best);
+  }
+  return marks;
+}
+
+/** Words of `text` broken into lines no wider than `width` (font measured in the page). */
+function wrap(text: string, width: number, size: number) {
+  const ctx = document.createElement('canvas').getContext('2d')!;
+  const lines: string[] = [];
+  let line = '';
+  for (const word of text.split(' ')) {
+    const next = line ? `${line} ${word}` : word;
+    ctx.font = `${size}px ${FONT}`;
+    if (ctx.measureText(next).width > width && line) {
+      lines.push(line);
+      line = word;
+    } else line = next;
+  }
+  return [...lines, line];
+}
+
 async function drawScene(renderer: THREE.WebGLRenderer, scene: Awaited<ReturnType<typeof buildScene>>) {
   const { items, lbls } = stage(scene);
   const { camera, toCamera } = viewCamera(items, 'iso');
-  // Framed on the objects and the walls' tops; the floor's front edges may be cut.
-  const framed = items.filter((i) => i.cat !== 'room').flatMap((i) => i.solids);
-  const f = fit(camera, framed, 0.25);
+  // Framed on everything (the whole floor, so the grid isn't cut).
+  const f = fit(camera, items.flatMap((i) => i.solids), 0.12);
   Object.assign(camera, f);
   camera.updateProjectionMatrix();
   // Drawn at Detail A's scale: INSET_MAX × the iso main view (same frame as drawView's).
   const main = viewCamera(scene.items, 'iso').camera;
   const mf = fit(main, scene.items.filter((i) => i.group || i.cat === 'truss' || i.cat === 'camera' || i.cat === 'led').flatMap((i) => i.solids), INSET_PAD + 0.05);
   const drawW = (f.right - f.left) * INSET_MAX * (DRAW_W / (mf.right - mf.left));
-  const sheetW = Math.ceil(drawW + 2 * GUT);
+  // Sheet units: the figure is FIG_MM wide with a 2 mm margin; MM units per millimetre, PT per point.
+  const MARGIN = 2;
+  const MM = drawW / (FIG_MM - 2 * MARGIN);
+  const PT = (MM * 25.4) / 72;
+  const sheetW = drawW + 2 * MARGIN * MM;
   // Depth sampling as dense as the other sheets, within the GPU's largest render target.
   const sup = Math.min(SUPER, (renderer.capabilities.maxTextureSize - 2) / drawW);
-  const p = panel(renderer, items, camera, toCamera, drawW, INSET_W, lbls, 'scene', sup);
-  const totalH = TOP + p.drawH + 130;
-  const legendEntries: [Cat, string][] = [
-    ['camera', 'OptiTrack truss and cameras'], ['led', 'LED strip'], ['display', 'Displays (monitors, TVs)'],
-    ['robot', 'Robots'], ['equipment', 'Furniture and equipment'], ['room', 'Room'],
-  ];
-  const ly = TOP + p.drawH + 34;
-  let lx = GUT;
-  const legend = legendEntries.map(([cat, text]) => {
-    const x = lx;
-    lx += 26 + 8 + text.length * 7 + 36; // ~7 units a character at 13 px
-    const op = cat === 'room' ? 0.32 : 1;
-    return `<line x1="${x}" y1="${ly}" x2="${x + 26}" y2="${ly}" stroke="${COLOR[cat]}" stroke-opacity="${op}" stroke-width="2.2"/><text x="${x + 34}" y="${ly + 4}">${esc(text)}</text>`;
+  const look: Look = {
+    ink: PAPER_INK,
+    roomOpacity: 1,
+    widths: { room: [0.1 * MM, 0.12 * MM], truss: [0.09 * MM, 0.12 * MM], other: [0.12 * MM, 0.2 * MM], grid: 0.1 * MM },
+  };
+  const p = panel(renderer, items, camera, toCamera, drawW, look, lbls, 'scene', sup);
+  const problems = [...p.problems];
+  const ox = MARGIN * MM;
+  const oy = MARGIN * MM;
+
+  // Callouts: circled numbers on short leaders.
+  const R = 2.1 * MM;
+  const anchors = p.placed.map((l) => ({ n: KEY.indexOf(l.text) + 1, ax: l.ax, ay: l.ay }));
+  for (const l of p.placed) if (!KEY.includes(l.text)) problems.push(`scene: "${l.text}" is not in the key`);
+  const marks = placeCallouts(anchors.sort((a, b) => a.n - b.n), p.occupied, drawW, p.drawH, MM, R);
+  if (marks.length < anchors.length) problems.push('scene: no room for some callouts');
+  const num = (n: number, cx: number, cy: number, r: number) =>
+    `<circle cx="${r1(cx)}" cy="${r1(cy)}" r="${r1(r)}" fill="#fff" stroke="#1a1a1a" stroke-width="${r1(0.18 * MM)}"/>`
+    + `<text x="${r1(cx)}" y="${r1(cy + 0.35 * 7.5 * PT)}" text-anchor="middle" font-size="${r1(7.5 * PT)}">${n}</text>`;
+  const callouts = marks.map((m) => [
+    `<line x1="${r1(m.ax)}" y1="${r1(m.ay)}" x2="${r1(m.ex)}" y2="${r1(m.ey)}" stroke="#1a1a1a" stroke-width="${r1(0.15 * MM)}"/>`,
+    `<circle cx="${r1(m.ax)}" cy="${r1(m.ay)}" r="${r1(0.35 * MM)}" fill="#1a1a1a"/>`,
+    num(m.n, m.cx, m.cy, R),
+  ].join('')).join('\n');
+
+  // Key (4 columns, numbered top to bottom) with the 1 m scale bar at its right, then the caption.
+  const keyY = oy + p.drawH + 4 * MM;
+  const ROW = 4.4 * MM;
+  const ROWS = Math.ceil(KEY.length / 4);
+  const COL = 38 * MM;
+  const kr = 1.8 * MM;
+  const key = KEY.map((text, i) => {
+    const x = ox + Math.floor(i / ROWS) * COL + kr;
+    const y = keyY + (i % ROWS) * ROW + kr;
+    return num(i + 1, x, y, kr) + `<text x="${r1(x + kr + 1.6 * MM)}" y="${r1(y + 0.35 * 8 * PT)}" font-size="${r1(8 * PT)}">${esc(text)}</text>`;
   }).join('\n');
-  const svg = [
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${sheetW} ${r1(totalH)}" width="${sheetW}" height="${r1(totalH)}">`,
-    '<title>CyPhy Life Lab: composed scene</title>',
-    `<rect width="${sheetW}" height="${r1(totalH)}" fill="#ffffff"/>`,
-    `<g font-family="Helvetica, Arial, sans-serif" fill="#333">`,
-    `<text x="${GUT}" y="34" font-size="22" font-weight="bold">CyPhy Life Lab</text>`,
-    `<text x="${GUT}" y="58" font-size="14">The lab's equipment, arranged in one scene (not the floor layout)</text>`,
-    '</g>',
-    `<clipPath id="clip-scene"><rect x="0" y="0" width="${r1(drawW)}" height="${r1(p.drawH)}"/></clipPath>`,
-    `<g transform="translate(${GUT} ${TOP})" clip-path="url(#clip-scene)">`, p.groups, '</g>',
-    `<g font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#333">`,
-    labelColumns(p.placed, GUT, TOP, drawW, p.drawH),
-    legend,
-    `<text x="${GUT}" y="${r1(totalH - 14)}" font-size="10" fill="#777">Drawn from the lab's 3D models (some sizes are estimates); a staged arrangement, not the real floor layout. The TVs, the camera over the microwave desk and the LED strip are drawn simply. Hidden lines removed; the truss is drawn see-through.</text>`,
-    '</g></svg>',
+  // In a true isometric view all three axes shrink by sqrt(2/3), so one bar serves them all.
+  const m1 = p.unitsPerM * Math.sqrt(2 / 3);
+  const sx = sheetW - ox - m1 - 3 * MM; // room for the '1 m' under its end
+  const sy = keyY + 4.5 * MM;
+  const bh = 0.8 * MM;
+  const scale = [
+    `<rect x="${r1(sx)}" y="${r1(sy)}" width="${r1(m1 / 2)}" height="${r1(bh)}" fill="#1a1a1a"/>`,
+    `<rect x="${r1(sx + m1 / 2)}" y="${r1(sy)}" width="${r1(m1 / 2)}" height="${r1(bh)}" fill="#fff" stroke="#1a1a1a" stroke-width="${r1(0.15 * MM)}"/>`,
+    `<rect x="${r1(sx)}" y="${r1(sy)}" width="${r1(m1)}" height="${r1(bh)}" fill="none" stroke="#1a1a1a" stroke-width="${r1(0.15 * MM)}"/>`,
+    `<text x="${r1(sx)}" y="${r1(sy + bh + 3.4 * MM)}" text-anchor="middle" font-size="${r1(8 * PT)}">0</text>`,
+    `<text x="${r1(sx + m1)}" y="${r1(sy + bh + 3.4 * MM)}" text-anchor="middle" font-size="${r1(8 * PT)}">1 m</text>`,
   ].join('\n');
-  return { name: 'lab-scene', svg, png: await toPng(svg, totalH, sheetW), problems: p.problems };
+  const capY = keyY + ROWS * ROW + 3.5 * MM;
+  const capSize = 8 * PT;
+  const capLead = 10 * PT;
+  const lines = wrap(`Figure 1. ${CAPTION}`, sheetW - 2 * ox, capSize);
+  const caption = lines.map((line, i) => {
+    const y = r1(capY + capSize + i * capLead);
+    return i === 0
+      ? `<text x="${r1(ox)}" y="${y}"><tspan font-weight="bold">Figure 1.</tspan>${esc(line.slice('Figure 1.'.length))}</text>`
+      : `<text x="${r1(ox)}" y="${y}">${esc(line)}</text>`;
+  }).join('\n');
+  const totalH = capY + capSize + (lines.length - 1) * capLead + 2.5 * MM;
+  const hMm = totalH / MM;
+
+  const svg = [
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${r1(sheetW)} ${r1(totalH)}" width="${FIG_MM}mm" height="${hMm.toFixed(2)}mm">`,
+    '<title>Figure 1. Experimental setup of the CyPhy Life lab</title>',
+    `<rect width="${r1(sheetW)}" height="${r1(totalH)}" fill="#ffffff"/>`,
+    `<clipPath id="clip-scene"><rect x="0" y="0" width="${r1(drawW)}" height="${r1(p.drawH)}"/></clipPath>`,
+    `<g transform="translate(${r1(ox)} ${r1(oy)})" clip-path="url(#clip-scene)">`, p.groups, '</g>',
+    `<g transform="translate(${r1(ox)} ${r1(oy)})" class="callouts" font-family="${FONT}" fill="#1a1a1a">`, callouts, '</g>',
+    `<g class="key" font-family="${FONT}" fill="#1a1a1a">`, key, scale, '</g>',
+    `<g class="caption" font-family="${FONT}" font-size="${r1(capSize)}" fill="#1a1a1a">`, caption, '</g>',
+    '</svg>',
+  ].join('\n');
+  const png = await toPng(svg, totalH, sheetW, sheetW * (PNG_W / TOTAL_W));
+  const png180 = await toPng(svg, totalH, sheetW, Math.round((FIG_MM / 25.4) * 300)); // 300 dpi at 180 mm
+  return { name: 'lab-scene', svg, png, png180, mm: [FIG_MM, hMm], problems };
 }
 
 const status = window as unknown as { __diagrams?: unknown; __error?: string; __started?: boolean };

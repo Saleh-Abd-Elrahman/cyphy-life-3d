@@ -8,7 +8,7 @@ only `index.html`, so nothing here ships.
 | --- | --- |
 | `lab-iso.svg`, `lab-iso.png` | Isometric view at the site's default angle |
 | `lab-plan.svg`, `lab-plan.png` | Top-down plan with a 4 m scale bar |
-| `lab-scene.svg`, `lab-scene.png` | Composed scene: the same objects staged in one isometric picture (not the floor layout), at Detail A's scale |
+| `lab-scene.svg`, `.pdf`, `.png`, `-180mm.png` | Figure 1: the same objects staged in one isometric picture (not the floor layout), as a research-paper figure 180 mm wide |
 
 Each sheet has a main view, framed on the truss (the room is cut at the edges), labelled only for the truss, a
 camera and the LED strip, and two detail insets below it at up to 4× the main view: **A** the mobile-robot corner
@@ -46,12 +46,20 @@ Everything else in the site's scene is left out. The scene has no TVs. Moving pa
 key frame (the reduced-motion pose). To change labels or what is kept, edit `labels()`, `stationPart()`,
 `oncePart()` and the size lists in `render.ts`.
 
-## Composed scene (`lab-scene`)
+## Composed scene (`lab-scene`): Figure 1
 
-A staged arrangement, not the real layout: the researcher's desk, chair and monitors front centre; the floor
-waste bin, smart charger and Panther robot on the left under a section of OptiTrack truss with 8 cameras; the
-microwave desk (robot arm, microwave, control box) on the right with a wall-arm camera over it; an LED strip along
-the top of both back walls and two wall-mounted TVs. Objects keep their real orientation and are moved whole
-(`PLACE` in `render.ts`). The truss section, that camera, the TVs and the LED strip are built in `render.ts` only.
-It is drawn at Detail A's scale (4× the iso main view, same line weights), so the sheet is wider (about 9500 px).
+A staged arrangement, not the real layout, styled as a research-paper figure 180 mm wide: the researcher desk, chair
+and monitors front centre (clear of the truss's front tower); the floor waste bin, smart charger and Panther robot on
+the left under a section of OptiTrack truss with 8 cameras; the microwave desk (robot arm, microwave, control box) on
+the right under a ceiling-mounted camera (drop rod from a ceiling plate; the ceiling isn't drawn); an LED strip
+along the top of both back walls and two wall-mounted TVs. Objects keep their real orientation and are moved whole
+(`PLACE` in `render.ts`). The truss section, that camera, the TVs, the LED strip and a 0.5 m floor grid are built in
+`render.ts` only.
 
+Style: black lines, a grey room and grid, two accents (blue OptiTrack, red robots: `PAPER_INK`); line weights
+0.1 to 0.2 mm; Helvetica at 8 pt (7.5 pt in the callouts). Each object has a circled number on a short leader,
+placed automatically where it covers the least of the drawing (`placeCallouts`); the numbered key (`KEY`), a 1 m
+scale bar (valid along all three axes in this true isometric view) and the caption (`CAPTION`) sit below it.
+
+Outputs: `lab-scene.svg` (sized in mm), `lab-scene.pdf` (vector, printed by Chrome), `lab-scene-180mm.png` (300 dpi)
+and `lab-scene.png` (full resolution, about 8400 px); both PNGs carry their physical size (180 mm).
