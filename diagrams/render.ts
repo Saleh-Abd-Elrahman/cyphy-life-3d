@@ -52,7 +52,7 @@ const ISO_AZIMUTH = Math.PI / 4;
 const ISO_POLAR = Math.acos(1 / Math.sqrt(3));
 
 type Seg = [THREE.Vector3, THREE.Vector3];
-type Item = { group?: string; cat: Cat; solids: THREE.BufferGeometry[]; wires: number[]; crease: number; outline: boolean };
+type Item = { group?: string; obj?: Obj; cat: Cat; solids: THREE.BufferGeometry[]; wires: number[]; crease: number; outline: boolean };
 
 /** Position-only, non-indexed copy so geometries from different sources merge. */
 function plain(g: THREE.BufferGeometry) {
@@ -116,18 +116,23 @@ const centre = (g: THREE.BufferGeometry) => {
  * Which object a static part of a setup belongs to, from where it sits in the setup's own frame
  * (src/models.ts rodeoStation / onceSetup); null for what isn't drawn (laptop, keyboard, cables, ...).
  */
-function stationPart(c: THREE.Vector3, top: number): Cat | null {
-  if (Math.hypot(c.x, c.z - 0.72) < 0.42 && c.y < 1.2) return 'equipment'; // office chair at (0, 0.72)
-  if (top <= 0.741 && Math.abs(c.x) <= 0.8 && Math.abs(c.z) <= 0.4) return 'equipment'; // desk
-  if (c.x < -0.95) return 'equipment'; // wireless charger and its stand
-  if (c.x > 0.85) return 'equipment'; // floor bin
+type Obj = 'chair' | 'desk' | 'charger' | 'bin' | 'monitors' | 'panther' | 'arm' | 'microwave' | 'controlbox';
+const OBJ_CAT: Record<Obj, Cat> = {
+  chair: 'equipment', desk: 'equipment', charger: 'equipment', bin: 'equipment', microwave: 'equipment', controlbox: 'equipment',
+  monitors: 'display', panther: 'robot', arm: 'robot',
+};
+function stationPart(c: THREE.Vector3, top: number): Obj | null {
+  if (Math.hypot(c.x, c.z - 0.72) < 0.42 && c.y < 1.2) return 'chair'; // office chair at (0, 0.72)
+  if (top <= 0.741 && Math.abs(c.x) <= 0.8 && Math.abs(c.z) <= 0.4) return 'desk';
+  if (c.x < -0.95) return 'charger'; // wireless charger and its stand
+  if (c.x > 0.85) return 'bin'; // floor bin
   return null;
 }
-function oncePart(c: THREE.Vector3, top: number): Cat | null {
-  if (top <= 0.741 && Math.abs(c.x) <= 0.8 && Math.abs(c.z) <= 0.4) return 'equipment'; // desk
-  if (Math.hypot(c.x - ONCE.base.x, c.z - ONCE.base.z) < 0.15 && c.y >= 0.74) return 'robot'; // arm base
-  if (c.x >= -0.02 && c.x <= 0.38 && c.z >= -0.32 && c.z <= 0.18 && c.y >= 0.74) return 'equipment'; // microwave
-  if (c.x >= 0.42 && c.x <= 0.68 && c.z >= 0.15 && c.z <= 0.35) return 'equipment'; // control box
+function oncePart(c: THREE.Vector3, top: number): Obj | null {
+  if (top <= 0.741 && Math.abs(c.x) <= 0.8 && Math.abs(c.z) <= 0.4) return 'desk';
+  if (Math.hypot(c.x - ONCE.base.x, c.z - ONCE.base.z) < 0.15 && c.y >= 0.74) return 'arm'; // arm base
+  if (c.x >= -0.02 && c.x <= 0.38 && c.z >= -0.32 && c.z <= 0.18 && c.y >= 0.74) return 'microwave';
+  if (c.x >= 0.42 && c.x <= 0.68 && c.z >= 0.15 && c.z <= 0.35) return 'controlbox';
   return null;
 }
 
@@ -182,26 +187,27 @@ async function buildScene() {
     const project = projects.find((p) => p.id === id)!;
     const M = frameOf(id);
     const parts = await finalParts(project.robot!, CAD_FILES); // first: building the model sets the story anchors
-    const which = (g: THREE.BufferGeometry): Cat | null => {
+    const which = (g: THREE.BufferGeometry): Obj | null => {
       g.computeBoundingBox();
-      if (id === 'rodeo') return sized(g, SCREENS) ? 'display' : stationPart(centre(g), g.boundingBox!.max.y);
+      if (id === 'rodeo') return sized(g, SCREENS) ? 'monitors' : stationPart(centre(g), g.boundingBox!.max.y);
       return oncePart(centre(g), g.boundingBox!.max.y);
     };
-    const wireCat = (a: THREE.Vector3, b: THREE.Vector3): Cat | null => {
+    const wireObj = (a: THREE.Vector3, b: THREE.Vector3): Obj | null => {
       const c = a.clone().add(b).multiplyScalar(0.5);
       const top = Math.max(a.y, b.y);
       return id === 'rodeo' ? stationPart(c, top) : oncePart(c, top);
     };
     for (const part of parts) {
-      for (const cat of CATS) {
-        const solids = part.solids.filter((g) => which(g) === cat).map((g) => plain(g).applyMatrix4(M));
+      for (const obj of Object.keys(OBJ_CAT) as Obj[]) {
+        const cat = OBJ_CAT[obj];
+        const solids = part.solids.filter((g) => which(g) === obj).map((g) => plain(g).applyMatrix4(M));
         const wires: number[] = [];
         for (let i = 0; i + 5 < part.wires.length; i += 6) {
           const a = new THREE.Vector3().fromArray(part.wires, i);
           const b = new THREE.Vector3().fromArray(part.wires, i + 3);
-          if (wireCat(a, b) === cat) wires.push(...a.toArray(), ...b.toArray());
+          if (wireObj(a, b) === obj) wires.push(...a.toArray(), ...b.toArray());
         }
-        if (solids.length || wires.length) items.push({ group: id, cat, solids, wires: moved(wires, M), crease: part.crease ?? 30, outline: true });
+        if (solids.length || wires.length) items.push({ group: id, obj, cat, solids, wires: moved(wires, M), crease: part.crease ?? 30, outline: true });
       }
     }
     // The story's hardware at its key frame. Overlays (pulses, signs, light, battery marks) carry a colour.
@@ -214,10 +220,11 @@ async function buildScene() {
       if (piece.color !== undefined || piece.onTop || !shown(piece.node) || !piece.parts.solids.length) continue;
       const first = piece.parts.solids[0];
       if (sized(first, CAN) || sized(first, TRAY)) continue;
-      const cat: Cat = sized(first, DOOR) || sized(first, DIAL) ? 'equipment' : 'robot'; // microwave door and dial
+      const obj: Obj = sized(first, DOOR) || sized(first, DIAL) ? 'microwave' : id === 'rodeo' ? 'panther' : 'arm'; // microwave door and dial
+      const cat = OBJ_CAT[obj];
       const W = new THREE.Matrix4().multiplyMatrices(M, piece.node.matrixWorld);
       const solids = piece.parts.solids.map((g) => plain(g).applyMatrix4(W));
-      items.push({ group: id, cat, solids, wires: moved(piece.parts.wires, W), crease: piece.crease ?? 30, outline: true });
+      items.push({ group: id, obj, cat, solids, wires: moved(piece.parts.wires, W), crease: piece.crease ?? 30, outline: true });
       if (cat !== 'robot') continue;
       if (id === 'rodeo') {
         const g = mergeGeometries(solids);
@@ -242,7 +249,7 @@ const topOf = (g: THREE.BufferGeometry) => {
   return new THREE.Vector3((b.min.x + b.max.x) / 2, b.max.y, (b.min.z + b.max.z) / 2);
 };
 
-type Label = { text: string; cat: Cat; at: THREE.Vector3; group: 'main' | 'rodeo' | 'once' };
+type Label = { text: string; cat: Cat; at: THREE.Vector3; group: 'main' | 'rodeo' | 'once'; obj?: Obj };
 
 function labels(scene: Awaited<ReturnType<typeof buildScene>>): Label[] {
   const R = frameOf('rodeo');
@@ -260,16 +267,16 @@ function labels(scene: Awaited<ReturnType<typeof buildScene>>): Label[] {
     { text: 'OptiTrack truss', cat: 'truss', group: 'main', at: new THREE.Vector3(0.4, 2.724, 2.125) }, // front beam, top chord
     { text: 'OptiTrack camera (1 of 16)', cat: 'camera', group: 'main', at: new THREE.Vector3(xMid, 2.35, ARENA.z0 + 0.6 * (ARENA.z1 - ARENA.z0)) }, // on the middle beam
     { text: 'LED strip (along the truss)', cat: 'led', group: 'main', at: new THREE.Vector3(TRUSS.x[1] - LED_IN, LED_Y, -3) }, // right side
-    { text: 'Monitors', cat: 'display', group: 'rodeo', at: r(0.28, RODEO.top + 0.46, -0.27) },
-    { text: 'Panther robot with arm', cat: 'robot', group: 'rodeo', at: topOf(scene.robot) },
-    { text: 'Wireless charger', cat: 'equipment', group: 'rodeo', at: r(RODEO.charger.x, 0.56, -0.28) },
-    { text: 'Floor waste bin', cat: 'equipment', group: 'rodeo', at: r(1.225, 0.352, 0.387) },
-    { text: 'Desk', cat: 'equipment', group: 'rodeo', at: r(-0.3, RODEO.top + 0.001, 0.3) },
-    { text: 'Office chair', cat: 'equipment', group: 'rodeo', at: r(0, 0.85, 0.98) },
-    { text: 'Microwave', cat: 'equipment', group: 'once', at: o(0.18, ONCE.top + 0.27, -0.07) },
-    { text: 'Robot arm', cat: 'robot', group: 'once', at: armTop },
-    { text: 'Control box', cat: 'equipment', group: 'once', at: o(0.47, ONCE.top + 0.071, 0.2) },
-    { text: 'Desk', cat: 'equipment', group: 'once', at: o(0.15, ONCE.top + 0.001, 0.3) },
+    { text: 'Monitors', obj: 'monitors', cat: 'display', group: 'rodeo', at: r(0.28, RODEO.top + 0.46, -0.27) },
+    { text: 'Panther robot with arm', obj: 'panther', cat: 'robot', group: 'rodeo', at: topOf(scene.robot) },
+    { text: 'Wireless charger', obj: 'charger', cat: 'equipment', group: 'rodeo', at: r(RODEO.charger.x, 0.56, -0.28) },
+    { text: 'Floor waste bin', obj: 'bin', cat: 'equipment', group: 'rodeo', at: r(1.225, 0.352, 0.387) },
+    { text: 'Desk', obj: 'desk', cat: 'equipment', group: 'rodeo', at: r(-0.3, RODEO.top + 0.001, 0.3) },
+    { text: 'Office chair', obj: 'chair', cat: 'equipment', group: 'rodeo', at: r(0, 0.85, 0.98) },
+    { text: 'Microwave', obj: 'microwave', cat: 'equipment', group: 'once', at: o(0.18, ONCE.top + 0.27, -0.07) },
+    { text: 'Robot arm', obj: 'arm', cat: 'robot', group: 'once', at: armTop },
+    { text: 'Control box', obj: 'controlbox', cat: 'equipment', group: 'once', at: o(0.47, ONCE.top + 0.071, 0.2) },
+    { text: 'Desk', obj: 'desk', cat: 'equipment', group: 'once', at: o(0.15, ONCE.top + 0.001, 0.3) },
   ];
 }
 
@@ -344,11 +351,11 @@ function fit(camera: THREE.Camera, geoms: THREE.BufferGeometry[], pad: number): 
  * One drawing of `items` through `camera` (its frame already set), drawW units wide. Returns the line groups
  * in local units (0..drawW, 0..drawH) and each label's anchor snapped to a visible pixel of its type.
  */
-function panel(renderer: THREE.WebGLRenderer, items: Item[], camera: THREE.OrthographicCamera, toCamera: THREE.Vector3, drawW: number, widths: Widths, lbls: Label[], tag: string) {
+function panel(renderer: THREE.WebGLRenderer, items: Item[], camera: THREE.OrthographicCamera, toCamera: THREE.Vector3, drawW: number, widths: Widths, lbls: Label[], tag: string, sup = SUPER) {
   const unitsPerM = drawW / (camera.right - camera.left);
   const drawH = (camera.top - camera.bottom) * unitsPerM;
-  const W = Math.round(drawW * SUPER);
-  const H = Math.round(drawH * SUPER);
+  const W = Math.round(drawW * sup);
+  const H = Math.round(drawH * sup);
 
   // A: what hides lines (no truss, no cameras). B: everything. C: everything but the truss.
   const rig = (i: Item) => i.cat === 'truss' || i.cat === 'camera';
@@ -388,8 +395,8 @@ function panel(renderer: THREE.WebGLRenderer, items: Item[], camera: THREE.Ortho
       let runStart = -1;
       const flush = (end: number) => {
         if (runStart >= 0 && end - runStart >= 1.5) {
-          const x = (t: number) => r1((pa.x + (pb.x - pa.x) * t) / SUPER);
-          const y = (t: number) => r1((pa.y + (pb.y - pa.y) * t) / SUPER);
+          const x = (t: number) => r1((pa.x + (pb.x - pa.x) * t) / sup);
+          const y = (t: number) => r1((pa.y + (pb.y - pa.y) * t) / sup);
           d += `M${x(runStart / steps)} ${y(runStart / steps)}L${x(end / steps)} ${y(end / steps)}`;
         }
         runStart = -1;
@@ -442,7 +449,7 @@ function panel(renderer: THREE.WebGLRenderer, items: Item[], camera: THREE.Ortho
     const cy = Math.round(s.y);
     let best: [number, number] | null = null;
     let bestD = Infinity;
-    const R = Math.round(8 * SUPER); // search radius, px
+    const R = Math.round(8 * sup); // search radius, px
     for (let dy = -R; dy <= R; dy++) {
       for (let dx = -R; dx <= R; dx++) {
         const x = cx + dx;
@@ -456,7 +463,7 @@ function panel(renderer: THREE.WebGLRenderer, items: Item[], camera: THREE.Ortho
     }
     if (!best) problems.push(`${tag}: "${l.text}" has no visible ${l.cat} pixel near its point`);
     const [x, y] = best ?? [cx, cy];
-    return { ...l, ax: x / SUPER, ay: y / SUPER };
+    return { ...l, ax: x / sup, ay: y / sup };
   });
   return { groups, placed, problems, drawH, unitsPerM };
 }
@@ -494,20 +501,25 @@ const INSETS = [
 ] as const;
 const FRAME_INK = '#666';
 
-async function drawView(renderer: THREE.WebGLRenderer, scene: Awaited<ReturnType<typeof buildScene>>, view: 'iso' | 'plan') {
-  const { items } = scene;
+/** An orthographic camera looking at all of `items` from the iso angle or from above (frame not yet set). */
+function viewCamera(items: Item[], view: 'iso' | 'plan') {
   const toCamera = view === 'iso' ? new THREE.Vector3().setFromSphericalCoords(1, ISO_POLAR, ISO_AZIMUTH) : new THREE.Vector3(0, 1, 0);
-  const all = items.flatMap((i) => i.solids);
-  const merged = mergeGeometries(all);
+  const merged = mergeGeometries(items.flatMap((i) => i.solids));
   merged.computeBoundingSphere();
   const { center, radius } = merged.boundingSphere!;
+  merged.dispose();
   const camera = new THREE.OrthographicCamera();
   if (view === 'plan') camera.up.set(0, 0, -1); // back wall at the top
   camera.position.copy(center).addScaledVector(toCamera, radius * 4);
   camera.lookAt(center);
   camera.updateMatrixWorld();
   Object.assign(camera, { near: 3 * radius - radius, far: 5 * radius + radius }); // the camera is 4 radii out
-  merged.dispose();
+  return { camera, toCamera };
+}
+
+async function drawView(renderer: THREE.WebGLRenderer, scene: Awaited<ReturnType<typeof buildScene>>, view: 'iso' | 'plan') {
+  const { items } = scene;
+  const { camera, toCamera } = viewCamera(items, view);
   const setFrame = (f: Frame) => {
     Object.assign(camera, f);
     camera.updateProjectionMatrix();
@@ -605,17 +617,239 @@ async function drawView(renderer: THREE.WebGLRenderer, scene: Awaited<ReturnType
     '</g></svg>',
   ].join('\n');
 
+  return { name: `lab-${view}`, svg, png: await toPng(svg, totalH), problems };
+}
+
+/** The sheet as a PNG_W-wide PNG data URL. */
+async function toPng(svg: string, totalH: number, sheetW = TOTAL_W) {
   const img = new Image();
   img.src = `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(svg)))}`;
   await img.decode();
   const canvas = document.createElement('canvas');
-  canvas.width = PNG_W;
+  canvas.width = Math.round((sheetW * PNG_W) / TOTAL_W); // the same px per unit on every sheet
   canvas.height = Math.round((totalH * PNG_W) / TOTAL_W);
   const ctx = canvas.getContext('2d')!;
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-  return { name: `lab-${view}`, svg, png: canvas.toDataURL('image/png'), problems };
+  return canvas.toDataURL('image/png');
+}
+
+// ---------------------------------------------------------------------------------------------------
+// The composed scene (lab-scene): a staged arrangement of the same objects, not the real floor layout.
+// The objects keep their real orientations and are moved as wholes; the truss section, the camera over
+// the microwave desk, the TVs and the LED strip are built here (they are not in the site's scene).
+
+const STAGE = { x0: -3.4, x1: 3.0, z0: -3.4, z1: 3.0, wallH: 2.8, wallT: 0.12 };
+// Footprint centre (x, z) of each object or group of objects. The viewer looks from +x +z:
+// screen right is +x -z, nearer is +x +z.
+const PLACE = {
+  workstation: [1.45, 1.75], // desk, chair, monitors: foreground centre
+  // Under the truss, each placed so that on screen it is below the front beams and off the front tower
+  // (an object of height h stays below a front beam if its far side is within 2.45 - h m of that beam).
+  bin: [-2.5, 1.95],
+  charger: [-1.0, -0.2],
+  panther: [-1.4, 0.4],
+  once: [1.95, -2.85], // the microwave desk, its back to the wall
+} as const;
+type Unit = keyof typeof PLACE;
+const unitOf = (group: string | undefined, obj: Obj | undefined): Unit =>
+  group === 'once' ? 'once' : obj === 'desk' || obj === 'chair' || obj === 'monitors' ? 'workstation' : (obj as Unit);
+const RIG = { x: [-3.2, -0.6], z: [-0.6, 2.6], y: 2.2, s: 0.25 }; // truss section over the robot corner
+const TVS = [-1.55, 0.05]; // TV centres along the back wall (x)
+const TV = { w: 1.23, h: 0.71, d: 0.05, y: 1.7 }; // 55-inch panel
+
+const UP_Y = new THREE.Vector3(0, 1, 0);
+const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+const bx = (w: number, h: number, d: number, x: number, y: number, z: number) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+/** A cylinder from a to b. */
+const rodG = (a: THREE.Vector3, b: THREE.Vector3, r: number) => {
+  const d = b.clone().sub(a);
+  const len = d.length();
+  const m = a.clone().add(b).multiplyScalar(0.5);
+  return new THREE.CylinderGeometry(r, r, len, 10).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP_Y, d.normalize())).translate(m.x, m.y, m.z);
+};
+const polyline = (pts: THREE.Vector3[]) => pts.slice(1).flatMap((p, i) => [...pts[i].toArray(), ...p.toArray()]);
+
+/** A box truss on four towers round [x0, x1] × [z0, z1] (as src/models.ts optitrackRig), and cameras under it. */
+function trussSection() {
+  const { x: [x0, x1], z: [z0, z1], y: Y, s: S } = RIG;
+  const solids: THREE.BufferGeometry[] = [];
+  const wires: number[] = [];
+  const beams: [THREE.Vector3, THREE.Vector3][] = [
+    [V(x0, 0, z0), V(x1, 0, z0)], [V(x0, 0, z1), V(x1, 0, z1)], [V(x0, 0, z0), V(x0, 0, z1)], [V(x1, 0, z0), V(x1, 0, z1)],
+  ];
+  for (const [a, b] of beams) {
+    const along = b.clone().sub(a).normalize();
+    const side = V(-along.z, 0, along.x).multiplyScalar(S / 2);
+    const chords = [-1, 1].flatMap((sy) => [-1, 1].map((ss) => V(0, Y + S / 2 + (sy * S) / 2, 0).addScaledVector(side, ss)));
+    for (const c of chords) solids.push(rodG(a.clone().add(c), b.clone().add(c), 0.024));
+    const bays = Math.round(a.distanceTo(b) / S);
+    for (const [i, j] of [[0, 1], [2, 3], [0, 2], [1, 3]]) {
+      wires.push(...polyline(Array.from({ length: bays + 1 }, (_, k) => a.clone().lerp(b, k / bays).add(chords[k % 2 ? i : j]))));
+    }
+  }
+  for (const x of [x0, x1]) for (const z of [z0, z1]) {
+    const ups = [-1, 1].flatMap((sx) => [-1, 1].map((sz) => V(x + (sx * S) / 2, 0, z + (sz * S) / 2)));
+    solids.push(...ups.map((u) => rodG(u, V(u.x, Y + S, u.z), 0.024)), bx(0.5, 0.02, 0.5, x, 0.01, z));
+    const n = Math.round((Y + S) / S);
+    for (const [i, j] of [[0, 1], [2, 3], [0, 2], [1, 3]]) {
+      wires.push(...polyline(Array.from({ length: n + 1 }, (_, k) => V(ups[k % 2 ? i : j].x, (k / n) * (Y + S), ups[k % 2 ? i : j].z))));
+    }
+  }
+  // Prime cameras under the beams, two a side, aimed at the middle of the floor under the truss.
+  const aim = V((x0 + x1) / 2, 0, (z0 + z1) / 2);
+  const cams: THREE.BufferGeometry[] = [];
+  const heads: THREE.Vector3[] = [];
+  for (const [a, b] of beams) for (const t of [1 / 3, 2 / 3]) {
+    const p = a.clone().lerp(b, t);
+    const head = V(p.x, Y - 0.1, p.z);
+    const dir = aim.clone().sub(head).normalize();
+    heads.push(head);
+    cams.push(
+      bx(0.03, 0.08, 0.03, p.x, Y - 0.02, p.z), // clamp and ball head
+      new THREE.BoxGeometry(0.126, 0.126, 0.088).lookAt(dir).translate(head.x, head.y, head.z),
+      rodG(head.clone().addScaledVector(dir, 0.044), head.clone().addScaledVector(dir, 0.056), 0.05), // IR ring
+    );
+  }
+  return { solids, wires, cams, heads };
+}
+
+/** A camera on a wall arm over a point, looking down at it. */
+function wallCamera(over: THREE.Vector3) {
+  const y = 2.45;
+  const head = V(over.x, y - 0.26, over.z);
+  const dir = over.clone().sub(head).normalize();
+  return {
+    head,
+    solids: [
+      bx(0.12, 0.12, 0.02, over.x, y, STAGE.z0 + 0.01), // wall plate
+      rodG(V(over.x, y, STAGE.z0), V(over.x, y, over.z), 0.018), // arm
+      rodG(V(over.x, y, over.z), V(over.x, y - 0.17, over.z), 0.014), // drop
+      new THREE.BoxGeometry(0.09, 0.07, 0.15).lookAt(dir).translate(head.x, head.y, head.z), // body
+      rodG(head.clone().addScaledVector(dir, 0.07), head.clone().addScaledVector(dir, 0.11), 0.032), // lens
+    ],
+  };
+}
+
+/** The staged items and their labels. */
+function stage(scene: Awaited<ReturnType<typeof buildScene>>) {
+  const items: Item[] = [];
+  // Where each unit is now (footprint centre of its parts), so it can be moved to PLACE.
+  const boxes = new Map<Unit, THREE.Box3>();
+  for (const i of scene.items) {
+    if (!i.group || !i.obj) continue;
+    const u = unitOf(i.group, i.obj);
+    const b = boxes.get(u) ?? boxes.set(u, new THREE.Box3()).get(u)!;
+    for (const g of i.solids) {
+      g.computeBoundingBox();
+      b.union(g.boundingBox!);
+    }
+  }
+  const offset = (u: Unit) => {
+    const c = boxes.get(u)!.getCenter(new THREE.Vector3());
+    return V(PLACE[u][0] - c.x, 0, PLACE[u][1] - c.z);
+  };
+  const shift = (w: number[], d: THREE.Vector3) => w.map((n, k) => n + (k % 3 === 0 ? d.x : k % 3 === 2 ? d.z : 0));
+  for (const i of scene.items) {
+    if (!i.group || !i.obj) continue;
+    const d = offset(unitOf(i.group, i.obj));
+    items.push({ ...i, solids: i.solids.map((g) => g.clone().translate(d.x, 0, d.z)), wires: shift(i.wires, d) });
+  }
+
+  // Room shell: floor and the two back walls.
+  const { x0, x1, z0, z1, wallH: H, wallT: T } = STAGE;
+  items.push({
+    cat: 'room', crease: 30, outline: false, wires: [],
+    solids: [
+      bx(x1 - x0 + T, 0.08, z1 - z0 + T, (x0 + x1 - T) / 2, -0.04, (z0 + z1 - T) / 2),
+      bx(T, H, z1 - z0 + T, x0 - T / 2, H / 2, (z0 + z1 - T) / 2),
+      bx(x1 - x0, H, T, (x0 + x1) / 2, H / 2, z0 - T / 2),
+    ],
+  });
+  const rig = trussSection();
+  items.push({ cat: 'truss', solids: rig.solids, wires: rig.wires, crease: 30, outline: true });
+  const onceDesk = boxes.get('once')!.getCenter(new THREE.Vector3()).add(offset('once'));
+  const cam = wallCamera(V(onceDesk.x, 0.75, onceDesk.z));
+  items.push({ cat: 'camera', solids: [...rig.cams, ...cam.solids], wires: [], crease: 30, outline: true });
+  // The LED strip along the top of both back walls, on their inner faces.
+  const ledY = H - 0.1;
+  items.push({
+    cat: 'led', crease: 30, outline: true, wires: [],
+    solids: [bx(x1 - x0, 0.03, 0.03, (x0 + x1) / 2, ledY, z0 + 0.015), bx(0.03, 0.03, z1 - z0, x0 + 0.015, ledY, (z0 + z1) / 2)],
+  });
+  // Wall-mounted TVs: a slim panel with its screen inset in the bezel, on a wall bracket.
+  items.push({
+    cat: 'display', crease: 30, outline: true, wires: [],
+    solids: TVS.flatMap((x) => [
+      bx(0.4, 0.3, 0.03, x, TV.y, z0 + 0.015), // bracket
+      bx(TV.w, TV.h, TV.d, x, TV.y, z0 + 0.03 + TV.d / 2),
+      bx(TV.w - 0.04, TV.h - 0.04, 0.004, x, TV.y, z0 + 0.03 + TV.d + 0.002),
+    ]),
+  });
+
+  for (const i of items) i.solids = i.solids.map((g) => (g.index || Object.keys(g.attributes).length > 1 ? plain(g) : g));
+  const rename: Partial<Record<string, string>> = { 'Wireless charger': 'Smart charger' };
+  const lbls: Label[] = labels(scene)
+    .filter((l) => l.obj)
+    .map((l) => ({ ...l, text: rename[l.text] ?? l.text, at: l.at.clone().add(offset(unitOf(l.group, l.obj))) }));
+  const { x: [rx0, rx1], z: [, rz1], y: RY, s: RS } = RIG;
+  lbls.push(
+    { text: 'OptiTrack truss', cat: 'truss', group: 'main', at: V((rx0 + rx1) / 2 + 0.2, RY + RS, rz1 + RS / 2) },
+    { text: 'OptiTrack camera', cat: 'camera', group: 'main', at: rig.heads[3] },
+    { text: 'Camera', cat: 'camera', group: 'main', at: cam.head },
+    { text: 'LED strip', cat: 'led', group: 'main', at: V(x0 + 0.03, ledY, -2.2) },
+    { text: 'TVs', cat: 'display', group: 'main', at: V(TVS[0] + 0.3, TV.y + 0.15, z0 + 0.03 + TV.d + 0.004) },
+  );
+  return { items, lbls };
+}
+
+async function drawScene(renderer: THREE.WebGLRenderer, scene: Awaited<ReturnType<typeof buildScene>>) {
+  const { items, lbls } = stage(scene);
+  const { camera, toCamera } = viewCamera(items, 'iso');
+  // Framed on the objects and the walls' tops; the floor's front edges may be cut.
+  const framed = items.filter((i) => i.cat !== 'room').flatMap((i) => i.solids);
+  const f = fit(camera, framed, 0.25);
+  Object.assign(camera, f);
+  camera.updateProjectionMatrix();
+  // Drawn at Detail A's scale: INSET_MAX × the iso main view (same frame as drawView's).
+  const main = viewCamera(scene.items, 'iso').camera;
+  const mf = fit(main, scene.items.filter((i) => i.group || i.cat === 'truss' || i.cat === 'camera' || i.cat === 'led').flatMap((i) => i.solids), INSET_PAD + 0.05);
+  const drawW = (f.right - f.left) * INSET_MAX * (DRAW_W / (mf.right - mf.left));
+  const sheetW = Math.ceil(drawW + 2 * GUT);
+  // Depth sampling as dense as the other sheets, within the GPU's largest render target.
+  const sup = Math.min(SUPER, (renderer.capabilities.maxTextureSize - 2) / drawW);
+  const p = panel(renderer, items, camera, toCamera, drawW, INSET_W, lbls, 'scene', sup);
+  const totalH = TOP + p.drawH + 130;
+  const legendEntries: [Cat, string][] = [
+    ['camera', 'OptiTrack truss and cameras'], ['led', 'LED strip'], ['display', 'Displays (monitors, TVs)'],
+    ['robot', 'Robots'], ['equipment', 'Furniture and equipment'], ['room', 'Room'],
+  ];
+  const ly = TOP + p.drawH + 34;
+  let lx = GUT;
+  const legend = legendEntries.map(([cat, text]) => {
+    const x = lx;
+    lx += 26 + 8 + text.length * 7 + 36; // ~7 units a character at 13 px
+    const op = cat === 'room' ? 0.32 : 1;
+    return `<line x1="${x}" y1="${ly}" x2="${x + 26}" y2="${ly}" stroke="${COLOR[cat]}" stroke-opacity="${op}" stroke-width="2.2"/><text x="${x + 34}" y="${ly + 4}">${esc(text)}</text>`;
+  }).join('\n');
+  const svg = [
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${sheetW} ${r1(totalH)}" width="${sheetW}" height="${r1(totalH)}">`,
+    '<title>CyPhy Life Lab: composed scene</title>',
+    `<rect width="${sheetW}" height="${r1(totalH)}" fill="#ffffff"/>`,
+    `<g font-family="Helvetica, Arial, sans-serif" fill="#333">`,
+    `<text x="${GUT}" y="34" font-size="22" font-weight="bold">CyPhy Life Lab</text>`,
+    `<text x="${GUT}" y="58" font-size="14">The lab's equipment, arranged in one scene (not the floor layout)</text>`,
+    '</g>',
+    `<clipPath id="clip-scene"><rect x="0" y="0" width="${r1(drawW)}" height="${r1(p.drawH)}"/></clipPath>`,
+    `<g transform="translate(${GUT} ${TOP})" clip-path="url(#clip-scene)">`, p.groups, '</g>',
+    `<g font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#333">`,
+    labelColumns(p.placed, GUT, TOP, drawW, p.drawH),
+    legend,
+    `<text x="${GUT}" y="${r1(totalH - 14)}" font-size="10" fill="#777">Drawn from the lab's 3D models (some sizes are estimates); a staged arrangement, not the real floor layout. The TVs, the camera over the microwave desk and the LED strip are drawn simply. Hidden lines removed; the truss is drawn see-through.</text>`,
+    '</g></svg>',
+  ].join('\n');
+  return { name: 'lab-scene', svg, png: await toPng(svg, totalH, sheetW), problems: p.problems };
 }
 
 const status = window as unknown as { __diagrams?: unknown; __error?: string; __started?: boolean };
@@ -623,7 +857,7 @@ status.__started = true;
 try {
   const renderer = new THREE.WebGLRenderer();
   const scene = await buildScene();
-  const out = [await drawView(renderer, scene, 'iso'), await drawView(renderer, scene, 'plan')];
+  const out = [await drawView(renderer, scene, 'iso'), await drawView(renderer, scene, 'plan'), await drawScene(renderer, scene)];
   status.__diagrams = out;
 } catch (err) {
   status.__error = String((err as Error).stack ?? err);

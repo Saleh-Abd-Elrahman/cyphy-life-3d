@@ -8,6 +8,7 @@ only `index.html`, so nothing here ships.
 | --- | --- |
 | `lab-iso.svg`, `lab-iso.png` | Isometric view at the site's default angle |
 | `lab-plan.svg`, `lab-plan.png` | Top-down plan with a 4 m scale bar |
+| `lab-scene.svg`, `lab-scene.png` | Composed scene: the same objects staged in one isometric picture (not the floor layout), at Detail A's scale |
 
 Each sheet has a main view, framed on the truss (the room is cut at the edges), labelled only for the truss, a
 camera and the LED strip, and two detail insets below it at up to 4× the main view: **A** the mobile-robot corner
@@ -44,3 +45,13 @@ Only these objects, coloured by type:
 Everything else in the site's scene is left out. The scene has no TVs. Moving parts are drawn at the site's
 key frame (the reduced-motion pose). To change labels or what is kept, edit `labels()`, `stationPart()`,
 `oncePart()` and the size lists in `render.ts`.
+
+## Composed scene (`lab-scene`)
+
+A staged arrangement, not the real layout: the researcher's desk, chair and monitors front centre; the floor
+waste bin, smart charger and Panther robot on the left under a section of OptiTrack truss with 8 cameras; the
+microwave desk (robot arm, microwave, control box) on the right with a wall-arm camera over it; an LED strip along
+the top of both back walls and two wall-mounted TVs. Objects keep their real orientation and are moved whole
+(`PLACE` in `render.ts`). The truss section, that camera, the TVs and the LED strip are built in `render.ts` only.
+It is drawn at Detail A's scale (4× the iso main view, same line weights), so the sheet is wider (about 9500 px).
+
