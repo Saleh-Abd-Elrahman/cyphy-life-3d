@@ -100,14 +100,14 @@ try {
     if (!d.mm) continue;
     // A figure sized in mm: also a 300 dpi PNG at that width and a vector PDF of the SVG (Chrome's print).
     const [w, h] = d.mm;
-    writeFileSync(join(OUT, `${d.name}-${w}mm.png`), pngOf(d.png180, d.mm));
+    if (d.png180) writeFileSync(join(OUT, `${d.name}-${w}mm.png`), pngOf(d.png180, d.mm)); // the process figures' own PNG is already print resolution
     await send('Page.navigate', { url: 'about:blank' });
     await sleep(300);
     const html = `<style>@page{size:${w}mm ${h}mm;margin:0}html,body{margin:0}svg{display:block}</style>${d.svg}`;
     await evaluate(`document.open();document.write(${JSON.stringify(html)});document.close();`);
     const pdf = await send('Page.printToPDF', { preferCSSPageSize: true, printBackground: true, pageRanges: '1' });
     writeFileSync(join(OUT, `${d.name}.pdf`), Buffer.from(pdf.data, 'base64'));
-    console.log(`${OUT}/${d.name}-${w}mm.png (300 dpi) + ${OUT}/${d.name}.pdf`);
+    console.log(`${OUT}/${d.name}.pdf (${w} × ${h.toFixed(1)} mm)`);
   }
   sock.close();
 } finally {

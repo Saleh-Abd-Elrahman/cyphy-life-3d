@@ -8,7 +8,7 @@ only `index.html`, so nothing here ships.
 | --- | --- |
 | `lab-iso.svg`, `lab-iso.png` | Isometric view at the site's default angle |
 | `lab-plan.svg`, `lab-plan.png` | Top-down plan with a 4 m scale bar |
-| `once-process.{svg,pdf,png}`, `rodeo-process.{svg,pdf,png}` (+ `-250mm.png`, 300 dpi) | Process figures: a main view with numbered steps on the robot's path, a row of step panels under it (see below) |
+| `once-process.{svg,pdf,png}`, `rodeo-process.{svg,pdf,png}` (PNG 600 dpi) | Process figures, journal single column (88 mm wide, at most 50 mm tall): a main view and numbered step panels (see below) |
 | `lab-scene.{svg,pdf,png}`, `lab-scene-180mm.png` | Figure 1: the same objects staged in one room (not the floor layout), in one-point perspective facing the back wall; a research-paper figure 180 mm wide |
 
 Each sheet has a main view, framed on the truss (the room is cut at the edges), labelled only for the truss, a
@@ -80,7 +80,9 @@ darker outlines of the same hue, a colour legend by role (ONCE: Robot / Laborato
 RODEO: Robots / Laboratory sensors / Displays / Smart environment). The robots and props are ours: the site's setups
 and stories (`src/models.ts`, `src/stories.ts`), posed by the story itself at each step. Step times are found in the
 story by what happens (tray lifted, tray in, door half shut, ...) for ONCE, and from its keyframes for RODEO.
-Built in `diagrams/process.ts` only: the GPU server, the 'plots, steps' monitor, the gantry truss with OptiTrack
+Built in `diagrams/process.ts` only: the GPU server (under the desk), the 'plots' monitor, the gantry truss with OptiTrack
 cameras, projector, display and room camera, the projection mat and floor; drawn flat: the 'detection' and 'planned
-motion' screens, the room camera above the ONCE bench, the MQTT link. Lines are vector; the fills are a 400 dpi image
-under them. 250 mm wide. `DIAGRAMS_ONLY=process npm run diagrams` renders just these two.
+motion' screens and the room camera beside the ONCE bench, the MQTT link. Lines are vector; the fills are a 600 dpi image
+under them. Size: 88 mm wide, at most 50 mm tall (`FIG_MM`, `FIG_H_MM`); text 6 pt (5 pt on screens). Layout per figure
+(`layout`): ONCE has the main view over one row of 7 panels and no step marks in it; RODEO has the main view left of a
+3 × 2 grid, one outbound path (dock, object, iTrash) with markers 1-5 on it and 6 at the charger, the robot docked. `DIAGRAMS_ONLY=process npm run diagrams` renders just these two.
