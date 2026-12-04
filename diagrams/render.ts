@@ -680,11 +680,11 @@ const VARIANTS: Variant[] = [
   {
     name: 'lab-scene', far: ['x0', 'x1', 'z0'], tvWall: 'z0', tvs: [-0.95, 0.55],
     place: {
-      workstation: [-0.1, 0.2, 305], // foreground centre, turned side-on so the screens and the chair show their profiles
-      bin: [-2.75, -2.45, 90],
-      charger: [-2.9, -1.3, 0],
-      panther: [-2.0, -0.5, 90],
-      once: [2.55, -1.9, -90], // the microwave desk, its back to the right wall
+      workstation: [-0.05, 0.3, 305], // foreground centre, turned side-on so the screens and the chair show their profiles
+      bin: [-2.25, -2.35, 0],
+      charger: [-2.95, -1.5, 0],
+      panther: [-1.75, -0.2, 90],
+      once: [1.15, -2.0, 0], // the microwave desk, facing the viewer
     },
     caption: 'On the left, under the truss, are a Panther robot with arm (6), a smart charger (5) and a floor waste bin (4); on the right, a robot arm (10) works at a microwave (9) with its control box (11) on a desk (15), under a camera (12) clamped to the truss. In the foreground are the researcher desk (1) with two monitors (2) and an office chair (3). Two TVs (14) hang on the back wall, and an LED strip (13) runs along the top of the walls.',
   },

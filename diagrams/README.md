@@ -56,9 +56,9 @@ cut just below the lowest object; the eye stands as near the back wall as it can
 (`frontCamera`). The near wall and the truss beam along it are not drawn, and the caption says so.
 
 - The OptiTrack truss runs along the side and back walls, 0.45 m in from them, with three cameras under each beam (`truss`).
-- Left: the robot area (Panther, smart charger, floor waste bin) under the left beam. Right: the microwave desk (robot
-  arm, microwave, control box), its back to the right wall, with a camera clamped to the truss beam above it
-  (`trussCamera`). Foreground centre: the researcher desk, two monitors and the chair, turned side-on so screens and
+- Left: the robot area (Panther, smart charger, floor waste bin facing the viewer) under the left beam. Right: the
+  microwave desk (robot arm, microwave, control box) facing the viewer, left of the right-hand truss tower, with a camera
+  clamped to the truss beam above it (`trussCamera`). Foreground centre: the researcher desk, two monitors and the chair, turned side-on so screens and
   chair read. Back wall: two TVs. `VARIANTS` in `render.ts` holds the walls, places and caption.
 - The LED strip runs along the top of the three drawn walls; a 0.5 m floor grid stands in for a scale bar (a scale bar
   would be wrong in perspective).
