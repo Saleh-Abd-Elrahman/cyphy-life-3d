@@ -85,6 +85,7 @@ on a screen in the lab. Solo repo.
 - lint / typecheck: `npm run lint` · `npm run typecheck`
 - build: `npm run build` → `dist/` (`npm run preview` to serve it)
 - icons: `npm run icons` → `icons/` light, `icons/dark/` dark (SVG + transparent 128/1024/2048 px PNGs; needs Chrome, `CHROME_PATH`)
+- diagrams: `npm run diagrams` → `diagrams/lab-{iso,plan}.{svg,png}` (labelled static lab drawings, not shipped; see diagrams/README.md)
 - scan: `npm run scan -- scans/raw/<file>.glb --scale 5 --rotate=-16.5 --ceiling 2.3` → `scans/lab.glb`
 - deploy: push to main → `.github/workflows/pages.yml` builds with `--base=/` and deploys GitHub Pages
   (custom domain 3d-demo.cyphy.life, build_type=workflow); check locally: `npm run build && npx vite preview`
