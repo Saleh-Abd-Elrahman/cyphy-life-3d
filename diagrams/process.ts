@@ -614,7 +614,7 @@ function roomCamera(cx: number, y: number, k = 1) {
 }
 
 // ---------------------------------------------------------------------------------------------------
-// RODEO: the Panther picks up an object, has the iTrash sort it, and drives home to charge.
+// RODEO: the Panther picks up an object, has the trash bin sort it, and drives home to charge.
 
 /** A box truss gantry across the back (two towers, one beam), OptiTrack cameras under the beam aimed at the floor. */
 function gantry(x0: number, x1: number, z: number, y: number) {
@@ -664,7 +664,7 @@ async function rodeoFigure(renderer: THREE.WebGLRenderer) {
   const dir = V(0.32, 0.72, 1).normalize();
   const { item: can, slot, charger } = RODEO;
 
-  // The iTrash turned a quarter turn (its openings to the viewer) for the figure, with the robot parked at it:
+  // The trash bin turned a quarter turn (its openings to the viewer) for the figure, with the robot parked at it:
   // the story's drop pose needs the robot at the bin's room end, so bin and parked robot turn as one, about the
   // robot's spot, which moves from AT_BIN (the story's) to PARK, right of the bin. The site's setup is unchanged.
   story.update(5.0);
@@ -738,7 +738,7 @@ async function rodeoFigure(renderer: THREE.WebGLRenderer) {
     return p;
   };
   const back = V(-0.16, 0, 0.16); // the drive home is drawn beside the drive out (it runs on the same lane)
-  // The webcam under the iTrash's hood (src/models.ts floorItrash, in the station's frame).
+  // The webcam under the trash bin's hood (src/models.ts floorItrash, in the station's frame).
   const webcam = V(1.225 - 0.135, 0.352, 0.24 - 0.55).applyMatrix4(binAt);
   const slotAt = slot.clone().applyMatrix4(binAt);
   // The drive to the bin: the story's lane to the bin's old place, on along the lane and in to PARK.
@@ -766,7 +766,7 @@ async function rodeoFigure(renderer: THREE.WebGLRenderer) {
       text: 'Pick up object', t: T.pick, centre: V(-0.9, 0.35, 1.2), half: 0.85,
       marks: (to) => arrow([state(2.2).can, state(2.75).can].map(to), STEP, W),
     },
-    { text: 'Drive to iTrash', t: T.toBin, centre: V(0.8, 0.3, 0.85), half: 1.5, marks: (to) => routeArrow(toBin(3.6), to, W) },
+    { text: 'Drive to trash\u00a0bin', t: T.toBin, centre: V(0.8, 0.3, 0.85), half: 1.5, marks: (to) => routeArrow(toBin(3.6), to, W) },
     { text: 'Scan object', t: T.scan, centre: V(1.85, 0.4, 0.35), half: 0.9, marks: (to) => scanCone(to) },
     {
       text: 'Drop in bin', t: T.drop, centre: V(1.85, 0.4, 0.35), half: 0.9,
@@ -783,10 +783,10 @@ async function rodeoFigure(renderer: THREE.WebGLRenderer) {
 
   const mainMarks = (to: (v: V3) => P2) => {
     const out: string[] = [];
-    // One path, one way: dock, object, iTrash (the drive home retraces it; step 6 sits at the charger).
+    // One path, one way: dock, object, trash bin (the drive home retraces it; step 6 sits at the charger).
     const path = toBin(0).map(to);
     out.push(routeArrow(toBin(0), to, 0.3 * MM), heads(path, ROUTE, 0.9 * MM, 9 * MM, 5 * MM));
-    // Step markers on the path, where each step happens; 4 and 5 side by side at the iTrash, 6 at the charger.
+    // Step markers on the path, where each step happens; 4 and 5 side by side at the trash bin, 6 at the charger.
     /** The point halfway along a screen path. */
     const midway = (p: P2[]): P2 => {
       const seg = p.slice(1).map((q, i) => Math.hypot(q[0] - p[i][0], q[1] - p[i][1]));
@@ -814,7 +814,7 @@ async function rodeoFigure(renderer: THREE.WebGLRenderer) {
   };
 
   return figure(renderer, {
-    name: 'rodeo-process', title: 'RODEO: the mobile robot picks up an object, sorts it in the iTrash and drives home to charge, in six steps',
+    name: 'rodeo-process', title: 'RODEO: the mobile robot picks up an object, sorts it in the trash bin and drives home to charge, in six steps',
     dir, steps, style: 'open', scene, mainT: 0, mainPad: [0.02, 0.02, 0.02, 0.02], layout: { side: 'right', mainW: 46, cols: 3 },
     mainMarks, legend: LEGENDS.rodeo, stepAspect: 1.15,
   });
