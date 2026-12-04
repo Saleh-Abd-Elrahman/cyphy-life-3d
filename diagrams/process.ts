@@ -542,7 +542,7 @@ async function onceFigure(renderer: THREE.WebGLRenderer) {
     (to, w) => arrow(path(t7 - 0.8, t7, 'tray').map(trayMid).map(to), STEP, w),
   ];
   const centre = V(-0.18, top + 0.26, -0.02).add(CELL);
-  const texts = ['Pick up tray', 'Place in microwave', 'Close door', 'Turn timer', 'Open door', 'Remove tray', 'Return to table'];
+  const texts = ['Pick up tray', 'Place in microwave', 'Close door', 'Set timer', 'Open door', 'Remove tray', 'Return to table'];
   const times = [t1, t2, t3, t4, t5, t6, t7];
   const steps: Step[] = texts.map((text, i) => ({ text, t: times[i], centre, half: 0.5, marks: (to) => moves[i](to, W) }));
 

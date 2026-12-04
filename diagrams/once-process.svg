@@ -196,7 +196,7 @@
 </g>
 <rect width="117.7" height="105.1" rx="5" fill="none" stroke="#b0b0b0" stroke-width="1.2"/>
 <circle cx="15" cy="15" r="11.5" fill="#b65f22" stroke="#ffffff" stroke-width="1.5"/><text x="15" y="22.6" text-anchor="middle" font-size="21.2" font-weight="bold" fill="#ffffff">4</text>
-<text x="58.9" y="125" text-anchor="middle" font-size="21.2" fill="#333333">Turn timer</text>
+<text x="58.9" y="125" text-anchor="middle" font-size="21.2" fill="#333333">Set timer</text>
 </g>
 <g transform="translate(506.9 310.4)" font-family="Helvetica, Arial, sans-serif">
 <clipPath id="once-process-s4"><rect width="117.7" height="105.1"/></clipPath>
