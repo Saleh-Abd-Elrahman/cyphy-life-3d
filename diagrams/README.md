@@ -8,8 +8,7 @@ only `index.html`, so nothing here ships.
 | --- | --- |
 | `lab-iso.svg`, `lab-iso.png` | Isometric view at the site's default angle |
 | `lab-plan.svg`, `lab-plan.png` | Top-down plan with a 4 m scale bar |
-| `lab-scene.{svg,pdf,png}`, `lab-scene-180mm.png` | Figure 1, view A: the same objects staged in one room (not the floor layout), in perspective from one corner; a research-paper figure 180 mm wide |
-| `lab-scene-b.{svg,pdf,png}`, `lab-scene-b-180mm.png` | The same figure from the opposite corner (view B), to choose between |
+| `lab-scene.{svg,pdf,png}`, `lab-scene-180mm.png` | Figure 1: the same objects staged in one room (not the floor layout), in one-point perspective facing the back wall; a research-paper figure 180 mm wide |
 
 Each sheet has a main view, framed on the truss (the room is cut at the edges), labelled only for the truss, a
 camera and the LED strip, and two detail insets below it at up to 4× the main view: **A** the mobile-robot corner
@@ -47,22 +46,21 @@ Everything else in the site's scene is left out. The scene has no TVs. Moving pa
 key frame (the reduced-motion pose). To change labels or what is kept, edit `labels()`, `stationPart()`,
 `oncePart()` and the size lists in `render.ts`.
 
-## Composed scene (`lab-scene`, `lab-scene-b`): Figure 1
+## Composed scene (`lab-scene`): Figure 1
 
-A staged arrangement, not the real layout, styled as a research-paper figure 180 mm wide and drawn in two-point
-perspective: the eye stands in one corner at 2.5 m, looks level at the opposite corner through a 24 mm lens on a
-36 × 24 mm frame, and the frame is shifted down (as with a shift lens) so verticals stay vertical
-(`cornerCamera`). The two far walls frame the scene; the near walls and the near half of the truss (its beams
-and the tower beside the eye, under 2 m away) are not drawn, and the caption says so.
+A staged arrangement, not the real layout, styled as a research-paper figure 180 mm wide and drawn in one-point
+perspective: the eye stands on the room's centre line at 2.0 m and looks level at the back wall through a 28 mm lens
+on a 36 mm wide frame, so the back wall is a flat rectangle and the side walls, truss and floor grid run to one
+central vanishing point. The frame is shifted down (as with a shift lens) to put the wall tops just inside it and
+cut just below the lowest object; the eye stands as near the back wall as it can while every object fits
+(`frontCamera`). The near wall and the truss beam along it are not drawn, and the caption says so.
 
-- The OptiTrack truss runs round the whole room, 0.45 m in from the walls, with three cameras under each beam (`truss`).
-- View A (`lab-scene`, from corner +x +z): robot area (Panther, smart charger, floor waste bin) on the left; the microwave
-  desk (robot arm, microwave, control box) on the right against the back wall, with a camera clamped to the truss
-  beam above it (`trussCamera`); the researcher desk, monitors and chair in front; TVs on the back wall.
-- View B (`lab-scene-b`, the opposite corner): the same room, except that what stood against A's far walls would be
-  beside the eye and out of the lens, so the microwave desk stands against B's left far wall (turned to keep its back to the
-  wall) and the TVs hang on B's right far wall. `VARIANTS` in `render.ts` holds each view's corner, walls, places and caption.
-- The LED strip runs along the top of the two drawn walls; a 0.5 m floor grid stands in for a scale bar (a scale bar
+- The OptiTrack truss runs along the side and back walls, 0.45 m in from them, with three cameras under each beam (`truss`).
+- Left: the robot area (Panther, smart charger, floor waste bin) under the left beam. Right: the microwave desk (robot
+  arm, microwave, control box), its back to the right wall, with a camera clamped to the truss beam above it
+  (`trussCamera`). Foreground centre: the researcher desk, two monitors and the chair, turned side-on so screens and
+  chair read. Back wall: two TVs. `VARIANTS` in `render.ts` holds the walls, places and caption.
+- The LED strip runs along the top of the three drawn walls; a 0.5 m floor grid stands in for a scale bar (a scale bar
   would be wrong in perspective).
 
 Style: black lines, a grey room and grid, two accents (blue OptiTrack, red robots: `PAPER_INK`); line weights
@@ -70,6 +68,6 @@ Style: black lines, a grey room and grid, two accents (blue OptiTrack, red robot
 placed automatically where it covers the least of the drawing (`placeCallouts`); the numbered key (`KEY`), the grid
 note and the caption sit below it.
 
-Outputs per view: `.svg` (sized in mm), `.pdf` (vector, printed by Chrome), `-180mm.png` (300 dpi) and `.png`
+Outputs: `.svg` (sized in mm), `.pdf` (vector, printed by Chrome), `-180mm.png` (300 dpi) and `.png`
 (full resolution, about 8400 px); both PNGs carry their physical size (180 mm). `DIAGRAMS_FORCE=1 npm run diagrams`
 writes the files even when a label finds nothing to point at, to see why.

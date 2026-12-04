@@ -359,7 +359,7 @@ function panel(renderer: THREE.WebGLRenderer, items: Item[], camera: THREE.Ortho
   const { widths, ink } = look;
   const persp = camera instanceof THREE.PerspectiveCamera;
   const unitsPerM = persp ? NaN : drawW / (camera.right - camera.left); // only for orthographic views
-  const drawH = persp ? drawW / camera.aspect : (camera.top - camera.bottom) * unitsPerM;
+  const drawH = persp ? (camera.view?.enabled ? (drawW * camera.view.height) / camera.view.width : drawW / camera.aspect) : (camera.top - camera.bottom) * unitsPerM;
   const eye = persp ? camera.position : undefined;
   const W = Math.round(drawW * sup);
   const H = Math.round(drawH * sup);
@@ -664,37 +664,29 @@ async function toPng(svg: string, totalH: number, sheetW = TOTAL_W, pxW = (sheet
 }
 
 // ---------------------------------------------------------------------------------------------------
-// The composed scene (lab-scene, lab-scene-b): a staged arrangement of the same objects, not the real floor
-// layout, seen in perspective from one corner of the room. The objects keep their shapes and are moved as wholes
-// (the microwave desk is also turned in variant B); the truss, the camera over the microwave desk, the TVs, the LED
-// strip and the floor grid are built here (they are not in the site's scene).
+// The composed scene (lab-scene): a staged arrangement of the same objects, not the real floor layout, seen in
+// one-point perspective facing the back wall. The objects keep their shapes and are moved and turned as wholes; the
+// truss, the camera over the microwave desk, the TVs, the LED strip and the floor grid are built here (they are
+// not in the site's scene).
 
 const STAGE = { x0: -3.4, x1: 3.0, z0: -3.4, z1: 3.0, wallH: 2.8, wallT: 0.12 };
 type Wall = 'x0' | 'x1' | 'z0' | 'z1';
 type Unit = 'workstation' | 'bin' | 'charger' | 'panther' | 'once';
 /** Footprint centre (x, z) of each object or group of objects, and its turn about the vertical (degrees). */
 type Place = Record<Unit, [number, number, number]>;
-const PLACE: Place = {
-  workstation: [0.9, -0.2, 0], // desk, chair, monitors: mid-room, in front from corner A, right of the robot area
-  bin: [-1.9, 1.55, 0],
-  charger: [-1.0, -0.2, 0],
-  panther: [-1.4, 0.4, 0],
-  once: [1.0, -2.85, 0], // the microwave desk, its back to wall z0
-};
-/**
- * A view: the corner the eye stands in (its two walls aren't drawn), the two far walls, where the units stand,
- * and the wall and centres of the TVs. Objects against a near wall fall outside the lens, so variant B moves
- * the microwave desk to one of its far walls (turned to keep its back to the wall) and hangs the TVs on the other.
- */
-type Variant = { name: string; corner: [number, number]; far: [Wall, Wall]; place: Place; tvWall: 'z0' | 'z1'; tvs: number[]; caption: string };
+/** A view: the walls drawn (the near one, behind the eye, is not), where the units stand, the TVs' wall and centres. */
+type Variant = { name: string; far: Wall[]; place: Place; tvWall: 'z0' | 'z1'; tvs: number[]; caption: string };
 const VARIANTS: Variant[] = [
   {
-    name: 'lab-scene', corner: [STAGE.x1, STAGE.z1], far: ['x0', 'z0'], place: PLACE, tvWall: 'z0', tvs: [-2.0, -0.7],
-    caption: 'On the left, under the truss, are a Panther robot with arm (6), a smart charger (5) and a floor waste bin (4); on the right, a robot arm (10) works at a microwave (9) with its control box (11) on a desk (15), under a camera (12) clamped to the truss. In front are the researcher desk (1) with monitors (2) and an office chair (3). An LED strip (13) runs along the top of the walls and two TVs (14) hang on the back wall.',
-  },
-  {
-    name: 'lab-scene-b', corner: [STAGE.x0, STAGE.z0], far: ['x1', 'z1'], place: { ...PLACE, once: [2.55, -0.9, -90] }, tvWall: 'z1', tvs: [-0.2, 1.25],
-    caption: 'On the left, a robot arm (10) works at a microwave (9) with its control box (11) on a desk (15), under a camera (12) clamped to the truss; on the right are a Panther robot with arm (6), a smart charger (5) and a floor waste bin (4). In the middle are the researcher desk (1) with monitors (2) and an office chair (3). An LED strip (13) runs along the top of the walls and two TVs (14) hang on the right-hand wall.',
+    name: 'lab-scene', far: ['x0', 'x1', 'z0'], tvWall: 'z0', tvs: [-0.95, 0.55],
+    place: {
+      workstation: [-0.1, 0.2, 305], // foreground centre, turned side-on so the screens and the chair show their profiles
+      bin: [-2.75, -2.45, 90],
+      charger: [-2.9, -1.3, 0],
+      panther: [-2.0, -0.5, 90],
+      once: [2.55, -1.9, -90], // the microwave desk, its back to the right wall
+    },
+    caption: 'On the left, under the truss, are a Panther robot with arm (6), a smart charger (5) and a floor waste bin (4); on the right, a robot arm (10) works at a microwave (9) with its control box (11) on a desk (15), under a camera (12) clamped to the truss. In the foreground are the researcher desk (1) with two monitors (2) and an office chair (3). Two TVs (14) hang on the back wall, and an LED strip (13) runs along the top of the walls.',
   },
 ];
 const unitOf = (group: string | undefined, obj: Obj | undefined): Unit =>
@@ -702,8 +694,8 @@ const unitOf = (group: string | undefined, obj: Obj | undefined): Unit =>
 const INSET = 0.45; // the truss's distance from the walls
 const RIG = { x: [STAGE.x0 + INSET, STAGE.x1 - INSET], z: [STAGE.z0 + INSET, STAGE.z1 - INSET], y: 2.2, s: 0.25 }; // around the whole room
 const TV = { w: 1.23, h: 0.71, d: 0.05, y: 1.55 }; // top below the truss cameras // 55-inch panel
-const EYE_Y = 2.5;
-const FOCAL = 24; // mm, on a 36 × 24 mm (3:2) frame
+const EYE_Y = 2.0;
+const FOCAL = 28; // mm, on a 36 × 24 mm (3:2) frame
 const ASPECT = 3 / 2;
 
 const UP_Y = new THREE.Vector3(0, 1, 0);
@@ -877,54 +869,66 @@ function stage(scene: Awaited<ReturnType<typeof buildScene>>, view: Variant) {
     });
   // The rig's labels on the far z beam, the LED strip's on the far x wall.
   const farZ = view.far.includes('z0') ? 'z0' : 'z1';
-  const farX = view.far.includes('x0') ? 'x0' : 'x1';
   const { y: RY, s: RS } = RIG;
   const beamZ = RIG.z[farZ === 'z0' ? 0 : 1] + (farZ === 'z0' ? -RS / 2 : RS / 2); // its outer top chord
   lbls.push(
     { text: 'OptiTrack truss', cat: 'truss', group: 'main', at: V(-0.9, RY + RS, beamZ) },
     { text: 'OptiTrack camera', cat: 'camera', group: 'main', at: rig.heads[farZ][1] },
     { text: 'Camera', cat: 'equipment', group: 'main', at: cam.head },
-    { text: 'LED strip', cat: 'led', group: 'main', at: V(STAGE[farX] + (farX === 'x0' ? L / 2 : -L / 2), ledY, farX === 'x0' ? -1.0 : 0.5) },
+    { text: 'LED strip', cat: 'led', group: 'main', at: V(-2.0, ledY, STAGE[farZ] + (farZ === 'z0' ? L / 2 : -L / 2)) },
     { text: 'TVs', cat: 'display', group: 'main', at: V(view.tvs[0] + 0.3, TV.y + 0.15, zw + inward * (0.03 + TV.d + 0.004)) },
   );
   return { items, lbls };
 }
 
 /**
- * The eye in a corner at EYE_Y, looking level at the opposite corner through a FOCAL mm lens: two-point
- * perspective (verticals stay vertical), the frame shifted down as with a shift lens so the top of the far
- * walls sits just inside it. Things nearer than the near plane (the truss tower in the eye's own corner) are cut.
+ * One-point perspective: the eye at EYE_Y on the room's centre line, looking level at the back wall through a FOCAL
+ * mm lens (the back wall stays a rectangle, verticals stay vertical), the frame shifted down as with a shift lens so
+ * the top of the walls sits just inside it, and cut just below the lowest object. The eye stands as near the back
+ * wall as it can while every object fits the frame's width and height. Things nearer than the near plane are cut.
  */
-function cornerCamera(view: Variant, items: Item[]) {
-  const [cx, cz] = view.corner;
-  const camera = new THREE.PerspectiveCamera(50, ASPECT, 1.0, 30);
+function frontCamera(view: Variant, items: Item[]) {
+  const camera = new THREE.PerspectiveCamera(50, ASPECT, 1.0, 40);
   camera.filmGauge = 36;
   camera.setFocalLength(FOCAL);
-  camera.position.set(cx, EYE_Y, cz);
-  camera.lookAt(STAGE.x0 + STAGE.x1 - cx, EYE_Y, STAGE.z0 + STAGE.z1 - cz);
-  camera.updateMatrixWorld();
   const T = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-  // The highest (and lowest) thing in view, as the tangent of its angle above the level line of sight.
-  let top = -Infinity;
-  let low = Infinity;
+  const x = (STAGE.x0 + STAGE.x1) / 2;
   const p = new THREE.Vector3();
-  for (const i of items) {
-    if (i.cat === 'grid') continue;
-    for (const g of i.solids) {
-      const pos = g.getAttribute('position');
-      for (let k = 0; k < pos.count; k++) {
-        p.fromBufferAttribute(pos, k).applyMatrix4(camera.matrixWorldInverse);
-        const depth = -p.z;
-        if (depth < camera.near || Math.abs(p.x / depth) > T * ASPECT) continue;
-        top = Math.max(top, p.y / depth);
-        if (i.cat !== 'room') low = Math.min(low, p.y / depth);
+  // The highest (and lowest) thing in view from z, as the tangent of its angle above the level line of sight.
+  const bounds = (z: number) => {
+    camera.position.set(x, EYE_Y, z);
+    camera.lookAt(x, EYE_Y, z - 1);
+    camera.updateMatrixWorld();
+    let top = -Infinity;
+    let low = Infinity;
+    let wide = 0; // the furthest an object (not the room or the rig) reaches to a side, as a tangent
+    for (const i of items) {
+      if (i.cat === 'grid') continue;
+      const unit = i.cat !== 'room' && i.cat !== 'truss' && i.cat !== 'camera' && i.cat !== 'led';
+      for (const g of i.solids) {
+        const pos = g.getAttribute('position');
+        for (let k = 0; k < pos.count; k++) {
+          p.fromBufferAttribute(pos, k).applyMatrix4(camera.matrixWorldInverse);
+          const depth = -p.z;
+          if (unit) wide = Math.max(wide, depth < camera.near ? Infinity : Math.abs(p.x / depth));
+          if (depth < camera.near || Math.abs(p.x / depth) > T * ASPECT) continue;
+          top = Math.max(top, p.y / depth);
+          if (i.cat !== 'room') low = Math.min(low, p.y / depth);
+        }
       }
     }
-  }
-  const want = top + 0.025;
-  if (want - 2 * T > low) console.warn(`${view.name}: the frame cuts objects at the bottom (needs tan ${low.toFixed(3)}, has ${(want - 2 * T).toFixed(3)})`);
+    return { top, low, wide };
+  };
+  let z = STAGE.z1 - 1;
+  let b = bounds(z);
+  while ((b.top + 0.025 - 2 * T > b.low - 0.02 || b.wide > 0.96 * T * ASPECT) && z < STAGE.z1 + 6) b = bounds((z += 0.05));
+  const want = b.top + 0.025;
+  if (want - 2 * T > b.low || b.wide > T * ASPECT) console.warn(`${view.name}: the frame cuts objects`);
+  // The frame's bottom just below the lowest object: no empty floor (the figure is wider than 3:2 then).
   const full = 1000;
-  camera.setViewOffset(full * ASPECT, full, 0, (full * (1 - want / T)) / 2, full * ASPECT, full);
+  const h = Math.min(full, (full * (want - (b.low - 0.03))) / (2 * T));
+  camera.setViewOffset(full * ASPECT, full, 0, (full * (1 - want / T)) / 2, full * ASPECT, h);
+  camera.updateMatrixWorld();
   return camera;
 }
 
@@ -1022,7 +1026,7 @@ function wrap(text: string, width: number, size: number) {
 
 async function drawScene(renderer: THREE.WebGLRenderer, scene: Awaited<ReturnType<typeof buildScene>>, view: Variant) {
   const { items, lbls } = stage(scene, view);
-  const camera = cornerCamera(view, items);
+  const camera = frontCamera(view, items);
   // Sheet units: the figure is FIG_MM wide with a 2 mm margin; MM units per millimetre, PT per point.
   const drawW = 3300;
   const MARGIN = 2;
@@ -1079,7 +1083,7 @@ async function drawScene(renderer: THREE.WebGLRenderer, scene: Awaited<ReturnTyp
   const capY = keyY + ROWS * ROW + 3.5 * MM;
   const capSize = 8 * PT;
   const capLead = 10 * PT;
-  const text = `Figure 1. Experimental setup of the CyPhy Life lab, seen in perspective from one corner at ${EYE_Y} m height (hidden lines removed; the truss is drawn see-through). An OptiTrack motion-capture truss (7) runs around the whole room, with cameras (8) along it; its near side, around the viewpoint, is not drawn, nor are the near walls. ${view.caption} Objects are drawn from the lab's 3D models; the arrangement is staged and some sizes are estimates. Floor grid: 0.5 m.`;
+  const text = `Figure 1. Experimental setup of the CyPhy Life lab, seen in one-point perspective facing the back wall from ${EYE_Y} m height (hidden lines removed; the truss is drawn see-through). An OptiTrack motion-capture truss (7) runs around the whole room along the side and back walls, with cameras (8) along it; the near wall and the truss beam along it are not drawn. ${view.caption} Objects are drawn from the lab's 3D models; the arrangement is staged and some sizes are estimates. Floor grid: 0.5 m.`;
   const lines = wrap(text, sheetW - 2 * ox, capSize);
   const caption = lines.map((line, i) => {
     const y = r1(capY + capSize + i * capLead);
