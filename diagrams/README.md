@@ -8,6 +8,7 @@ only `index.html`, so nothing here ships.
 | --- | --- |
 | `lab-iso.svg`, `lab-iso.png` | Isometric view at the site's default angle |
 | `lab-plan.svg`, `lab-plan.png` | Top-down plan with a 4 m scale bar |
+| `once-process.{svg,pdf,png}`, `rodeo-process.{svg,pdf,png}` (+ `-250mm.png`, 300 dpi) | Process figures: a main view with numbered steps on the robot's path, a row of step panels under it (see below) |
 | `lab-scene.{svg,pdf,png}`, `lab-scene-180mm.png` | Figure 1: the same objects staged in one room (not the floor layout), in one-point perspective facing the back wall; a research-paper figure 180 mm wide |
 
 Each sheet has a main view, framed on the truss (the room is cut at the edges), labelled only for the truss, a
@@ -71,3 +72,15 @@ note and the caption sit below it.
 Outputs: `.svg` (sized in mm), `.pdf` (vector, printed by Chrome), `-180mm.png` (300 dpi) and `.png`
 (full resolution, about 8400 px); both PNGs carry their physical size (180 mm). `DIAGRAMS_FORCE=1 npm run diagrams`
 writes the files even when a label finds nothing to point at, to see why.
+
+## Process figures (`once-process`, `rodeo-process`)
+
+A redraw of a friend's two figures (references in `diagrams/reference/`, not committed) in his style: pastel fills with
+darker outlines of the same hue, a colour legend by role (ONCE: Robot / Laboratory sensors / Displays / Compute;
+RODEO: Robots / Laboratory sensors / Displays / Smart environment). The robots and props are ours: the site's setups
+and stories (`src/models.ts`, `src/stories.ts`), posed by the story itself at each step. Step times are found in the
+story by what happens (tray lifted, tray in, door half shut, ...) for ONCE, and from its keyframes for RODEO.
+Built in `diagrams/process.ts` only: the GPU server, the 'plots, steps' monitor, the gantry truss with OptiTrack
+cameras, projector, display and room camera, the projection mat and floor; drawn flat: the 'detection' and 'planned
+motion' screens, the room camera above the ONCE bench, the MQTT link. Lines are vector; the fills are a 400 dpi image
+under them. 250 mm wide. `DIAGRAMS_ONLY=process npm run diagrams` renders just these two.

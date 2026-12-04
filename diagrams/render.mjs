@@ -41,7 +41,8 @@ function withSize(png, widthMm) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const server = await createServer({ logLevel: 'error', server: { port: 5199, strictPort: false } });
 await server.listen();
-const pageUrl = new URL('diagrams/diagram.html', server.resolvedUrls.local[0]).href;
+// DIAGRAMS_ONLY=process renders only the process figures (once-process, rodeo-process).
+const pageUrl = new URL(`diagrams/diagram.html${process.env.DIAGRAMS_ONLY ? `#only=${process.env.DIAGRAMS_ONLY}` : ''}`, server.resolvedUrls.local[0]).href;
 
 const profile = mkdtempSync(join(tmpdir(), 'diagrams-chrome-'));
 const port = 9400 + Math.floor(Math.random() * 400);
@@ -66,6 +67,7 @@ try {
   const pending = new Map();
   sock.onmessage = (m) => {
     const d = JSON.parse(m.data);
+    if (d.method === 'Runtime.exceptionThrown') console.warn('page error:', d.params.exceptionDetails.exception?.description ?? d.params.exceptionDetails.text, d.params.exceptionDetails.url ?? '');
     if (d.method === 'Runtime.consoleAPICalled' && d.params.type === 'warning') console.warn('page:', d.params.args.map((a) => a.value).join(' '));
     if (d.id && pending.has(d.id)) pending.get(d.id)(d.result);
   };

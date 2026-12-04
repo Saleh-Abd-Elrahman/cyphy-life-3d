@@ -17,10 +17,12 @@ import { buildStory } from '../src/stories';
 import { ONCE, RODEO, optitrackRig } from '../src/models';
 import { ARENA, boxGeometry, buildRoom, glass, walls } from '../src/room';
 import type { Project } from '../src/ui';
+import { drawProcess } from './process';
 
 // Object types; truss and camera share a colour but differ in what hides them.
-type Cat = 'room' | 'truss' | 'camera' | 'led' | 'display' | 'robot' | 'equipment' | 'grid';
-const CATS: Cat[] = ['room', 'truss', 'camera', 'led', 'display', 'robot', 'equipment', 'grid'];
+// sensor, compute and smart: the process figures (diagrams/process.ts) only.
+export type Cat = 'room' | 'truss' | 'camera' | 'led' | 'display' | 'robot' | 'equipment' | 'grid' | 'sensor' | 'compute' | 'smart';
+const CATS: Cat[] = ['room', 'truss', 'camera', 'led', 'display', 'robot', 'equipment', 'grid', 'sensor', 'compute', 'smart'];
 const COLOR: Record<Cat, string> = {
   room: '#333333',
   truss: '#1769d1', // the site's highlight blue
@@ -30,6 +32,9 @@ const COLOR: Record<Cat, string> = {
   robot: '#c8323c',
   equipment: '#1f8a70',
   grid: '#cccccc', // floor grid (lab-scene only)
+  sensor: '#1f6f6a',
+  compute: '#9a6f14',
+  smart: '#4f7a28',
 };
 const LEGEND: [Cat, string][] = [
   ['camera', 'OptiTrack (truss and cameras)'],
@@ -53,10 +58,10 @@ const ISO_AZIMUTH = Math.PI / 4;
 const ISO_POLAR = Math.acos(1 / Math.sqrt(3));
 
 type Seg = [THREE.Vector3, THREE.Vector3];
-type Item = { group?: string; obj?: Obj; cat: Cat; solids: THREE.BufferGeometry[]; wires: number[]; crease: number; outline: boolean };
+export type Item = { group?: string; obj?: Obj; cat: Cat; solids: THREE.BufferGeometry[]; wires: number[]; crease: number; outline: boolean };
 
 /** Position-only, non-indexed copy so geometries from different sources merge. */
-function plain(g: THREE.BufferGeometry) {
+export function plain(g: THREE.BufferGeometry) {
   const out = new THREE.BufferGeometry();
   out.setAttribute('position', (g.index ? g.toNonIndexed() : g).getAttribute('position').clone());
   return out;
@@ -98,15 +103,15 @@ const sorted = (g: THREE.BufferGeometry) => {
   g.computeBoundingBox();
   return g.boundingBox!.getSize(new THREE.Vector3()).toArray().sort((a, b) => b - a);
 };
-const sized = (g: THREE.BufferGeometry, dims: number[][]) => {
+export const sized = (g: THREE.BufferGeometry, dims: number[][]) => {
   const s = sorted(g);
   return dims.some((d) => d.every((x, i) => Math.abs(x - s[i]) < 0.002));
 };
 const SCREENS = [[0.54, 0.33, 0.025], [0.2, 0.16, 0.012], [0.2, 0.05, 0.03]]; // monitor panel, stand foot, neck
-const CAN = [[0.12, 0.066, 0.066]]; // the can the robot picks up (not drawn)
+export const CAN = [[0.12, 0.066, 0.066]]; // the can the robot picks up (not drawn)
 const TRAY = [[0.18, 0.18, 0.012]]; // the microwave tray (not drawn)
 const DOOR = [[0.32, 0.26, 0.025]];
-const DIAL = [[0.044, 0.044, 0.02]];
+export const DIAL = [[0.044, 0.044, 0.02]];
 
 const centre = (g: THREE.BufferGeometry) => {
   g.computeBoundingBox();
@@ -122,14 +127,14 @@ const OBJ_CAT: Record<Obj, Cat> = {
   chair: 'equipment', desk: 'equipment', charger: 'equipment', bin: 'equipment', microwave: 'equipment', controlbox: 'equipment',
   monitors: 'display', panther: 'robot', arm: 'robot',
 };
-function stationPart(c: THREE.Vector3, top: number): Obj | null {
+export function stationPart(c: THREE.Vector3, top: number): Obj | null {
   if (Math.hypot(c.x, c.z - 0.72) < 0.42 && c.y < 1.2) return 'chair'; // office chair at (0, 0.72)
   if (top <= 0.741 && Math.abs(c.x) <= 0.8 && Math.abs(c.z) <= 0.4) return 'desk';
   if (c.x < -0.95) return 'charger'; // wireless charger and its stand
   if (c.x > 0.85) return 'bin'; // floor bin
   return null;
 }
-function oncePart(c: THREE.Vector3, top: number): Obj | null {
+export function oncePart(c: THREE.Vector3, top: number): Obj | null {
   if (top <= 0.741 && Math.abs(c.x) <= 0.8 && Math.abs(c.z) <= 0.4) return 'desk';
   if (Math.hypot(c.x - ONCE.base.x, c.z - ONCE.base.z) < 0.15 && c.y >= 0.74) return 'arm'; // arm base
   if (c.x >= -0.02 && c.x <= 0.38 && c.z >= -0.32 && c.z <= 0.18 && c.y >= 0.74) return 'microwave';
@@ -157,7 +162,7 @@ function ledStrip(): THREE.BufferGeometry[] {
   ];
 }
 
-const projects = (projectsData as Project[]).filter((p) => p.robot);
+export const projects = (projectsData as Project[]).filter((p) => p.robot);
 const frameOf = (id: string) => {
   const r = projects.find((p) => p.id === id)!.robot!;
   return new THREE.Matrix4().makeRotationY(THREE.MathUtils.degToRad(r.rotation ?? 0)).setPosition(...(r.position as [number, number, number]));
@@ -326,14 +331,14 @@ function render(renderer: THREE.WebGLRenderer, items: Item[], camera: THREE.Came
   return { dist, id };
 }
 
-const r1 = (n: number) => Math.round(n * 10) / 10;
-const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+export const r1 = (n: number) => Math.round(n * 10) / 10;
+export const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
 type Frame = { left: number; right: number; top: number; bottom: number };
 type Placed = Label & { ax: number; ay: number };
 type Widths = Record<'room' | 'truss' | 'other', number[]> & { grid?: number };
 /** How a panel's lines look: widths, a colour per type, and the room's opacity. */
-type Look = { widths: Widths; ink: Record<Cat, string>; roomOpacity: number };
+export type Look = { widths: Widths; ink: Record<Cat, string>; roomOpacity: number };
 const sheetLook = (widths: Widths): Look => ({ widths, ink: COLOR, roomOpacity: 0.32 });
 const MAIN_W: Widths = { room: [0.45, 0.7], truss: [0.4, 0.6], other: [1.0, 1.8] }; // objects heavier than the room
 const INSET_W: Widths = { room: [0.5, 0.8], truss: [0.4, 0.6], other: [0.9, 1.6] };
@@ -341,7 +346,7 @@ const INSET_MAX = 4; // insets at most 4× the main view
 const INSET_PAD = 0.15; // metres around a group
 
 /** A group's or the rig's bounds in the camera's own (view) coordinates. */
-function fit(camera: THREE.Camera, geoms: THREE.BufferGeometry[], pad: number): Frame {
+export function fit(camera: THREE.Camera, geoms: THREE.BufferGeometry[], pad: number): Frame {
   const box = new THREE.Box3();
   const p = new THREE.Vector3();
   for (const g of geoms) {
@@ -355,7 +360,7 @@ function fit(camera: THREE.Camera, geoms: THREE.BufferGeometry[], pad: number): 
  * One drawing of `items` through `camera` (its frame already set), drawW units wide. Returns the line groups
  * in local units (0..drawW, 0..drawH) and each label's anchor snapped to a visible pixel of its type.
  */
-function panel(renderer: THREE.WebGLRenderer, items: Item[], camera: THREE.OrthographicCamera | THREE.PerspectiveCamera, toCamera: THREE.Vector3, drawW: number, look: Look, lbls: Label[], tag: string, sup = SUPER) {
+export function panel(renderer: THREE.WebGLRenderer, items: Item[], camera: THREE.OrthographicCamera | THREE.PerspectiveCamera, toCamera: THREE.Vector3, drawW: number, look: Look, lbls: Label[], tag: string, sup = SUPER) {
   const { widths, ink } = look;
   const persp = camera instanceof THREE.PerspectiveCamera;
   const unitsPerM = persp ? NaN : drawW / (camera.right - camera.left); // only for orthographic views
@@ -452,7 +457,7 @@ function panel(renderer: THREE.WebGLRenderer, items: Item[], camera: THREE.Ortho
     ].join('\n');
   }
   // Room underneath all, then the truss, so everything else draws over it.
-  const order: Cat[] = ['grid', 'room', 'truss', 'led', 'display', 'equipment', 'robot', 'camera'];
+  const order: Cat[] = ['grid', 'room', 'truss', 'led', 'display', 'smart', 'compute', 'sensor', 'equipment', 'robot', 'camera'];
   const groups = order.map((cat) => paths[cat] ?? '').join('\n');
 
   // Labels: snap each to the nearest visible pixel of its category (the truss against B, the rest against C).
@@ -493,7 +498,14 @@ function panel(renderer: THREE.WebGLRenderer, items: Item[], camera: THREE.Ortho
     const i = B.id[py * W + px];
     return i !== 0 && i !== ROOM_ID;
   };
-  return { groups, placed, problems, drawH, unitsPerM, occupied };
+  /** Whether a point is in front of everything that hides lines (for overlays drawn on the scene, e.g. a path on the floor). */
+  const seen = (v: THREE.Vector3) => {
+    const s = toScreen(v);
+    const x = Math.round(s.x);
+    const y = Math.round(s.y);
+    return x < 0 || y < 0 || x >= W || y >= H || s.d <= A.dist[y * W + x] + DEPTH_EPS;
+  };
+  return { groups, placed, problems, drawH, unitsPerM, occupied, seen };
 }
 
 /** Two label columns either side of a drawing at (ox, oy), each sorted top to bottom and spread to a minimum gap. */
@@ -649,7 +661,7 @@ async function drawView(renderer: THREE.WebGLRenderer, scene: Awaited<ReturnType
 }
 
 /** The sheet as a PNG_W-wide PNG data URL. */
-async function toPng(svg: string, totalH: number, sheetW = TOTAL_W, pxW = (sheetW * PNG_W) / TOTAL_W) {
+export async function toPng(svg: string, totalH: number, sheetW = TOTAL_W, pxW = (sheetW * PNG_W) / TOTAL_W) {
   const img = new Image();
   img.src = `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(svg)))}`;
   await img.decode();
@@ -935,7 +947,7 @@ function frontCamera(view: Variant, items: Item[]) {
 // Research-figure style for lab-scene: two accents (OptiTrack, robots), the rest near-black, the room grey.
 const PAPER_INK: Record<Cat, string> = {
   room: '#8c8c8c', grid: '#d4d4d4', truss: '#2a6db5', camera: '#2a6db5', led: '#1a1a1a',
-  display: '#1a1a1a', robot: '#c4412b', equipment: '#1a1a1a',
+  display: '#1a1a1a', robot: '#c4412b', equipment: '#1a1a1a', sensor: '#1a1a1a', compute: '#1a1a1a', smart: '#1a1a1a',
 };
 /** The numbered key, in callout order (labels match stage()'s label texts). */
 const KEY = [
@@ -1114,9 +1126,13 @@ const status = window as unknown as { __diagrams?: unknown; __error?: string; __
 status.__started = true;
 try {
   const renderer = new THREE.WebGLRenderer();
-  const scene = await buildScene();
-  const out = [await drawView(renderer, scene, 'iso'), await drawView(renderer, scene, 'plan')];
-  for (const view of VARIANTS) out.push(await drawScene(renderer, scene, view));
+  const out = [];
+  if (location.hash !== '#only=process') {
+    const scene = await buildScene();
+    out.push(await drawView(renderer, scene, 'iso'), await drawView(renderer, scene, 'plan'));
+    for (const view of VARIANTS) out.push(await drawScene(renderer, scene, view));
+  }
+  out.push(await drawProcess(renderer, 'once'), await drawProcess(renderer, 'rodeo'));
   status.__diagrams = out;
 } catch (err) {
   status.__error = String((err as Error).stack ?? err);
