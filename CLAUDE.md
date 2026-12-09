@@ -66,7 +66,7 @@ on a screen in the lab. Solo repo.
   and the overlay code is dev-only. The published page has no camera imagery.
 - Only content from cyphy.life; don't invent details. Eight projects: puppet, alfred, rodeo, djesthesia,
   itrash, game, botzo, once (botzo and once are placeholders until the user supplies their content).
-- Hosting: GitHub Pages at the custom domain https://3d-demo.cyphy.life/ (`public/CNAME`), served from the root. Keep the build static.
+- Hosting: GitHub Pages at the custom domain https://showcase.cyphy.life/ (`public/CNAME`), served from the root. Keep the build static.
 
 ## Gotchas
 - From the iso angle the 1.1 m front wall hides low objects within ~0.5 m of it; check placements near
@@ -88,7 +88,7 @@ on a screen in the lab. Solo repo.
 - diagrams: `npm run diagrams` → `diagrams/lab-{iso,plan}.{svg,png}` (labelled static lab drawings, not shipped; see diagrams/README.md)
 - scan: `npm run scan -- scans/raw/<file>.glb --scale 5 --rotate=-16.5 --ceiling 2.3` → `scans/lab.glb`
 - deploy: push to main → `.github/workflows/pages.yml` builds with `--base=/` and deploys GitHub Pages
-  (custom domain 3d-demo.cyphy.life, build_type=workflow); check locally: `npm run build && npx vite preview`
+  (custom domain showcase.cyphy.life, build_type=workflow); check locally: `npm run build && npx vite preview`
 
 ## Current state
 - 2026-11-23: created; scaffolded (5f0b78f); hotspots, panel, deep links, edit/idle modes, list view.
