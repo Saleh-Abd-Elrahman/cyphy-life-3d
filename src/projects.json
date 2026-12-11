@@ -252,6 +252,10 @@
     "name": "ONCE: Roboasis-IA",
     "date": "",
     "blurb": "Roboasis-IA is a robotic arm that heats food for people with reduced mobility: it picks and places the tupper, opens the door by its handle and turns the knobs, learned zero-shot from one demonstration. Funded by Inserta Innovación (ONCE Social Group).",
+    "media": {
+      "type": "video",
+      "url": "media/once.mp4"
+    },
     "robot": {
       "position": [
         -6.15,
