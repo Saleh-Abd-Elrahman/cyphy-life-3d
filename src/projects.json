@@ -235,7 +235,7 @@
     },
     "media": {
       "type": "image",
-      "url": "https://ieroboticsailab.github.io/botzo/assets/BOTZO_BEAUTY.jpeg"
+      "url": "media/botzo.gif"
     },
     "robot": {
       "position": [
