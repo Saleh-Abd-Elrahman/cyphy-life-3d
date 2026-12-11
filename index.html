@@ -41,6 +41,21 @@
       #stage canvas { display: block; width: 100%; height: 100%; touch-action: none; }
       #labels { position: absolute; inset: 0; pointer-events: none; }
       #side { padding: 24px 0; }
+      /* Logos: CPL on top, IE School + IEX Labs in a strip at the bottom; white in the dark scheme. */
+      #app { grid-template-areas: "stage brand" "stage side"; grid-template-rows: auto 1fr; }
+      #stage { grid-area: stage; }
+      #brand { grid-area: brand; padding-top: 24px; }
+      #brand img { display: block; height: clamp(48px, 4.5vw, 104px); width: auto; }
+      #side { grid-area: side; align-self: stretch; display: flex; flex-direction: column; }
+      #side > * { flex-shrink: 0; }
+      #intro, #card { margin-block: auto; }
+      #partners { margin-top: auto; padding-top: 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; }
+      #partners img { display: block; width: auto; }
+      #partners .ie { height: clamp(48px, 3.2vw, 72px); }
+      #partners .iex { height: clamp(16px, 1.1vw, 24px); }
+      :root[data-theme='dark'] .logo { filter: brightness(0) invert(1); }
+      body.list #brand { padding: 0 0 24px; justify-self: start; }
+      body.list #partners { padding: 24px 0 0; border-top: 1px solid var(--ink); }
       body.list #app { display: none; }
 
       #intro h1 { font-size: clamp(2rem, 3.6vw, 4.2rem); line-height: 1.05; letter-spacing: -0.02em; margin: 0 0 0.4em; font-weight: 800; }
@@ -80,7 +95,9 @@
       #list .project-name { padding-right: 0; }
 
       @media (max-width: 800px) {
-        #app { grid-template-columns: 1fr; align-items: start; align-content: start; padding: 0; gap: 0; }
+        #app { grid-template: "brand" auto "stage" auto "side" auto / 1fr; align-items: start; align-content: start; padding: 0; gap: 0; }
+        #brand { justify-self: end; padding: 12px 16px 4px; }
+        #brand img { height: 44px; }
         #stage { height: auto; aspect-ratio: 4 / 3; max-height: 60dvh; }
         #side { padding: 8px 16px 32px; }
         #card { max-width: none; }
@@ -91,7 +108,7 @@
       #strip, .phone-only { display: none; }
       @media (max-width: 600px), (pointer: coarse) and (max-height: 500px) {
         body:not(.list) { height: 100dvh; overflow: hidden; }
-        #app { display: grid; grid-template: "stage" min(50dvh, 84vw) "side" minmax(0, 1fr) "strip" auto / 100%;
+        #app { display: grid; grid-template: "brand" auto "stage" min(50dvh, 84vw) "side" minmax(0, 1fr) "strip" auto / 100%;
           height: 100dvh; min-height: 0; padding: 0; gap: 0; align-items: stretch; }
         #stage { grid-area: stage; height: auto; aspect-ratio: auto; max-height: none; }
         #side { grid-area: side; overflow-y: auto; overscroll-behavior: contain; padding: 4px 16px 16px; }
@@ -99,6 +116,13 @@
         .phone-only { display: inline; }
         #intro h1 { font-size: 2rem; }
         #intro p { font-size: 1rem; }
+        #brand { padding: max(8px, env(safe-area-inset-top)) 12px 4px; }
+        #brand img { height: 40px; }
+        #intro, #card { margin-block: 0; }
+        #partners { padding: 16px 0 0; gap: 8px 20px; }
+        #side:has(#card:not([hidden])) #partners { padding: 12px 16px 16px; }
+        #partners .ie { height: 44px; }
+        #partners .iex { height: 15px; }
         #chips { top: max(8px, env(safe-area-inset-top)); left: 8px; }
         .chip { padding: 8px 12px; min-height: 40px; font-size: 0.8rem; }
 
@@ -122,7 +146,8 @@
       }
       /* Phone on its side: scene left, text and strip right. */
       @media (pointer: coarse) and (max-height: 500px) and (orientation: landscape) {
-        #app { grid-template: "stage side" minmax(0, 1fr) "stage strip" auto / 3fr 2fr; }
+        #app { grid-template: "stage brand" auto "stage side" minmax(0, 1fr) "stage strip" auto / 3fr 2fr; }
+        #brand { justify-self: start; }
         #strip { padding-bottom: 6px; padding-right: max(12px, env(safe-area-inset-right)); }
         #strip a { width: 72px; font-size: 0.62rem; }
         #strip img { width: 44px; height: 34px; }
@@ -138,6 +163,7 @@
       <button id="theme-toggle" class="chip" type="button">Dark mode</button>
     </div>
     <main id="app">
+      <header id="brand"><img class="logo" src="logos/cpl.png" width="600" height="213" alt="CyPhy Lab"></header>
       <div id="stage"></div>
       <section id="side" aria-live="polite">
         <div id="intro">
@@ -152,6 +178,10 @@
           <div id="card-media"></div>
           <div class="body" id="card-body"></div>
         </article>
+        <footer id="partners">
+          <img class="logo ie" src="logos/ie-sst.png" width="420" height="157" alt="IE University School of Science &amp; Technology">
+          <img class="logo iex" src="logos/iex-labs.png" width="323" height="61" alt="IEX Labs">
+        </footer>
       </section>
       <nav id="strip" aria-label="Projects"><ul></ul></nav>
     </main>

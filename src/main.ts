@@ -115,6 +115,8 @@ function tryWebGL(): THREE.WebGLRenderer | null {
 function showList(noWebGL: boolean) {
   document.body.classList.add('list');
   list.classList.remove('sr-only');
+  list.prepend($('#brand')); // #app is hidden here; the logos move to the list
+  list.append($('#partners'));
   viewLink.textContent = '3D view';
   viewLink.href = location.pathname;
   viewLink.hidden = noWebGL;
