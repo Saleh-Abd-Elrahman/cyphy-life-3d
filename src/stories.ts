@@ -607,10 +607,6 @@ function rodeoStory(panther: THREE.BufferGeometry[] | null, arm: THREE.BufferGeo
   return { root, pieces, key: 2.2, period: RODEO_PERIOD, update }; // the gripper at the can
 }
 
-// DJESTHESIA's fluid colours: the music's spectrum, low (red), mid (green), high (blue); soft, so the
-// site's highlight blue stays distinct.
-const BANDS = [new THREE.Color(0xef8a7a), new THREE.Color(0x93d39a), new THREE.Color(0x8fb4ea)];
-
 /** A mocap glove, palm down, fingers towards -z: palm, four fingers and a thumb, three markers on posts. */
 function glove(): ModelParts {
   const solids: THREE.BufferGeometry[] = [bx(0.08, 0.025, 0.09)];
@@ -626,13 +622,13 @@ function glove(): ModelParts {
 
 /**
  * DJESTHESIA (project video, page and code), on four of the video's six tables: the DJ mixes at the
- * decks; the music's spectrum colours a fluid projected over the tables in front of them (low red, mid
- * green, high blue) and every kick makes it splash (music changes visuals). Turning an EQ knob shifts
- * the colours (0-2 s: the knob changes the music). The DJ's mocap-gloved right hand pushes the fluid
+ * decks; the music's spectrum (low, mid, high bands) drives a fluid projected over the tables in front of them
+ * (drawn in ink, black and white like the rest) and every kick makes it splash (music changes visuals). Turning an EQ knob shifts
+ * the bands (0-2 s: the knob changes the music). The DJ's mocap-gloved right hand pushes the fluid
  * around and each kick injects more where the hand is (2-4.5 s: gesture changes visuals). Then the left
- * hand, held in the air, arms the drawing and the right hand draws an EQ curve in the air over the dark
+ * hand, held in the air, arms the drawing and the right hand draws an EQ curve in the air over the ink
  * panel beside the decks; the panel shows the curve, it goes to the mixer and reshapes the sound, and the
- * fluid's colours follow (4.5-7.5 s: gesture changes music). 120 BPM.
+ * fluid's bands follow (4.5-7.5 s: gesture changes music). 120 BPM.
  */
 function djStory(): Story {
   const { root, pieces, add } = storyKit();
@@ -647,17 +643,15 @@ function djStory(): Story {
   // The projected area and the light from the lens overhead.
   const corners = [V(x0, y, z0), V(x1, y, z0), V(x1, y, z1), V(x0, y, z1)];
   add(root, lines([...corners.flatMap((c, i) => [...c.toArray(), ...corners[(i + 1) % 4].toArray()]), ...corners.flatMap((c) => dashed(lens, c, 0.06, 0.06))]), { ...ON, weight: 1.2 });
-  // The fluid: soft blobs that drift over the whole top, swell on each kick and take the spectrum's colours.
-  const blobs = Array.from({ length: 18 }, (_, i) => {
-    const m = new THREE.Mesh(new THREE.CircleGeometry(1, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: BANDS[i % 3], transparent: true, opacity: 0.6, depthWrite: false }));
-    m.renderOrder = 9;
-    root.add(m);
-    return m;
-  });
+  // The fluid: ink rings (black and white, like the drawing) that drift over the whole top and swell on each kick.
+  const ring = Array.from({ length: 28 }, (_, k) => [0, 1].flatMap((d) => {
+    const a = ((k + d) / 28) * 2 * Math.PI;
+    return [Math.cos(a), 0, Math.sin(a)];
+  })).flat();
+  const blobs = Array.from({ length: 18 }, () => add(root, lines(ring), ON));
   const splashes = [0, 1].map(() => add(root, lines(dashedArc(0, 0, 0, 1, 0, 2 * Math.PI)), { ...ON, weight: 1.6 }));
   // The dark panel beside the decks (projected), where the drawn EQ curve shows.
-  const dark = new THREE.Mesh(new THREE.PlaneGeometry(2 * pw, 2 * pd).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: INK, transparent: true, depthWrite: false }));
-  dark.material.userData.theme = { light: INK, dark: 0x000000 }; // dark in both schemes (light #333, dark #000)
+  const dark = new THREE.Mesh(new THREE.PlaneGeometry(2 * pw, 2 * pd).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: INK, transparent: true, depthWrite: false })); // ink: inverts with the scheme
   dark.position.set(px, y, pz);
   dark.renderOrder = 10;
   root.add(dark);
@@ -677,14 +671,14 @@ function djStory(): Story {
   const BASE_H = top + 0.28;
   const curveH = (i: number) => BASE_H + 0.08 * shape(i);
   const dots = Array.from({ length: N }, (_, i) => {
-    const d = add(root, ball(0.012), { fill: LIGHT, color: INK });
+    const d = add(root, ball(0.012), { fill: PAPER, color: INK });
     d.position.set(curveX(i), curveH(i), pz);
     return d;
   });
   const flat = add(root, lines(dashed(V(curveX(0), BASE_H, pz), V(curveX(N - 1), BASE_H, pz), 0.02, 0.02)), ON); // the flat EQ it reshapes
   const seg = (f: (i: number) => number[]) => Array.from({ length: N - 1 }, (_, i) => [...f(i), ...f(i + 1)]).flat();
   const curve = add(root, lines(seg((i) => [curveX(i), curveH(i), pz])), { ...ON, weight: 1.8 });
-  const shown = add(root, lines(seg((i) => [curveX(i), y + 0.001, pz - pd * 0.6 * shape(i)])), { color: LIGHT, over: true, weight: 1.8 }); // on the panel
+  const shown = add(root, lines(seg((i) => [curveX(i), y + 0.001, pz - pd * 0.6 * shape(i)])), { color: PAPER, over: true, weight: 1.8 }); // on the (ink) panel
   const armAt = V(-0.45, top + 0.55, 0.62); // the left hand held in here arms the drawing
   const B = 0.07;
   const cube = [-1, 1].flatMap((a) => [-1, 1].flatMap((b) => [-1, 1].map((c) => V(a * B, b * B, c * B).add(armAt))));
@@ -714,7 +708,6 @@ function djStory(): Story {
     return keyed([[6.3, [curveX(N - 1), curveH(N - 1), pz]], [7.2, rightRest]], time);
   };
   const hand = new THREE.Vector3();
-  const weights = [0, 0, 0];
   const update = (t: number) => {
     const time = loopT(t);
     const ph = (time % BEAT) / BEAT;
@@ -724,11 +717,6 @@ function djStory(): Story {
     // Knob: turned through the first two seconds (its EQ shifts the spectrum from lows to highs).
     const turn = smooth(time / 2) * (1 - smooth((time - 7.2) / 0.8));
     mark.rotation.y = -turn * 2.4;
-    // The spectrum's weights: the knob, then the drawn curve's shape, colour the fluid.
-    const eq = smooth((time - 6.4) / 0.6) * (1 - smooth((time - 7.4) / 0.6));
-    weights[0] = 0.9 - 0.6 * turn + 0.4 * eq;
-    weights[1] = 0.4 + 0.3 * Math.sin(time * 1.3);
-    weights[2] = 0.2 + 0.6 * turn - 0.5 * eq;
     // Blobs: drifting, pulled after the hand while it pushes (2.2-4.4 s), swelling on each kick.
     const pushing = time > 2.2 && time < 4.4;
     blobs.forEach((b, i) => {
@@ -744,9 +732,6 @@ function djStory(): Story {
       b.position.set(bx0, y, bz0);
       const r = (0.3 + 0.08 * (i % 3)) * (1 + 0.25 * kick);
       b.scale.set(r, 1, r * 0.55); // streaks along the tables, inside their edges
-      const band = i % 3;
-      (b.material as THREE.MeshBasicMaterial).color.copy(BANDS[band]);
-      (b.material as THREE.MeshBasicMaterial).opacity = 0.25 + 0.5 * Math.min(1, Math.max(0, weights[band]));
     });
     // A splash on each kick: across the fluid, or where the hand is while it pushes.
     splashes.forEach((s, i) => {

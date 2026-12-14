@@ -48,8 +48,8 @@ on a screen in the lab. Solo repo.
     turning the puck pages, lifting it switches mode; the student finishes on paper.
   - DJESTHESIA (project video + code): after the video, cut to four tables (2 × 2) to fit; decks and mixer at
     the DJ's edge (the edge nearer the default camera), the fluid projected over everything in front of them (projector hung from
-    the truss: an estimate), a dark panel beside the decks and a white tangible dome. The music's spectrum
-    colours the fluid, kicks splash it; a gloved hand pushes it; one hand arms, the other draws an EQ curve
+    the truss: an estimate), an ink panel beside the decks and a white tangible dome. Black and white only
+    (2026-12-14): the fluid is ink rings that drift and swell on kicks, kicks splash it; a gloved hand pushes it; one hand arms, the other draws an EQ curve
     over the panel, which shows it and reshapes the sound.
   - BOTZO (build video): the gait runs first on a blue simulation twin above the shelf; the robot stands
     off its stand, trots along the shelf and back (two-bar legs by IK, foot-path loop) and sits again.
