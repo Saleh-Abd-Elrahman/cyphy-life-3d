@@ -38,6 +38,7 @@ const DEPTH_EPS = 0.004; // metres a line may sit behind the surface and still c
 const ISO_AZIMUTH = Math.PI / 4;
 const ISO_POLAR = Math.acos(1 / Math.sqrt(3));
 export const PNG_WIDTHS = [128, 1024, 2048]; // 128: the phone strip's chips
+const CHIP_BOLD = 4; // dark 128 px chips: white hairlines vanish on black, so thicker strokes there only
 
 type Seg = [THREE.Vector3, THREE.Vector3];
 
@@ -275,25 +276,31 @@ async function drawIcon(renderer: THREE.WebGLRenderer, project: Project) {
   const name = `${project.id}-${NAMES[project.id] ?? robot.shape ?? 'model'}`;
   const out = [];
   for (const theme of THEMES) {
-    const svg = [
+    const draw = (bold = 1) => [
       `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${VIEW_W} ${viewH}" width="${VIEW_W}" height="${viewH}">`,
       `<title>${project.name.split(':')[0]}</title>`,
       `<path fill="${theme.fill}" fill-rule="evenodd" d="${fill}"/>`,
       `<g fill="none" stroke="${theme.ink}" stroke-linecap="round" stroke-linejoin="round">`,
-      `<path stroke-width="${LINE}" d="${visible(creases)}"/>`,
-      `<path stroke-width="${OUTLINE}" d="${visible(outline)}"/>`,
+      `<path stroke-width="${LINE * bold}" d="${visible(creases)}"/>`,
+      `<path stroke-width="${OUTLINE * bold}" d="${visible(outline)}"/>`,
       '</g></svg>',
     ].join('\n');
+    const svg = draw();
+    const decode = async (src: string) => {
+      const img = new Image();
+      img.src = `data:image/svg+xml;base64,${btoa(src)}`;
+      await img.decode();
+      return img;
+    };
 
     const pngs: Record<number, string> = {};
-    const img = new Image();
-    img.src = `data:image/svg+xml;base64,${btoa(svg)}`;
-    await img.decode();
+    const img = await decode(svg);
+    const chipImg = theme.dir === 'dark/' ? await decode(draw(CHIP_BOLD)) : img;
     for (const width of PNG_WIDTHS) {
       const canvas = document.createElement('canvas');
       canvas.width = width;
       canvas.height = Math.round((viewH * width) / VIEW_W);
-      canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height);
+      canvas.getContext('2d')!.drawImage(width === 128 ? chipImg : img, 0, 0, canvas.width, canvas.height);
       pngs[width] = canvas.toDataURL('image/png');
     }
     out.push({ name: theme.dir + name, svg, pngs });
