@@ -38,7 +38,7 @@ const DEPTH_EPS = 0.004; // metres a line may sit behind the surface and still c
 const ISO_AZIMUTH = Math.PI / 4;
 const ISO_POLAR = Math.acos(1 / Math.sqrt(3));
 export const PNG_WIDTHS = [128, 1024, 2048]; // 128: the phone strip's chips
-const CHIP_BOLD = 4; // dark 128 px chips: white hairlines vanish on black, so thicker strokes there only
+const CHIP_BOLD = 4; // 128 px chips: hairlines vanish at that size, so thicker strokes there only
 
 type Seg = [THREE.Vector3, THREE.Vector3];
 
@@ -295,7 +295,7 @@ async function drawIcon(renderer: THREE.WebGLRenderer, project: Project) {
 
     const pngs: Record<number, string> = {};
     const img = await decode(svg);
-    const chipImg = theme.dir === 'dark/' ? await decode(draw(CHIP_BOLD)) : img;
+    const chipImg = await decode(draw(CHIP_BOLD));
     for (const width of PNG_WIDTHS) {
       const canvas = document.createElement('canvas');
       canvas.width = width;
