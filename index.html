@@ -45,6 +45,7 @@
       #app { grid-template-areas: "stage brand" "stage side"; grid-template-rows: auto 1fr; }
       #stage { grid-area: stage; }
       #brand { grid-area: brand; padding-top: 24px; }
+      #brand a { display: block; width: fit-content; border-radius: 4px; cursor: pointer; }
       #brand img { display: block; height: clamp(48px, 4.5vw, 104px); width: auto; }
       #side { grid-area: side; align-self: stretch; display: flex; flex-direction: column; }
       #side > * { flex-shrink: 0; }
@@ -163,7 +164,7 @@
       <button id="theme-toggle" class="chip" type="button">Dark mode</button>
     </div>
     <main id="app">
-      <header id="brand"><img class="logo" src="logos/cpl.png" width="600" height="213" alt="CyPhy Lab"></header>
+      <header id="brand"><a href="https://cyphy.life" target="_blank" rel="noopener" aria-label="CyPhy Lab website"><img class="logo" src="logos/cpl.png" width="600" height="213" alt=""></a></header>
       <div id="stage"></div>
       <section id="side" aria-live="polite">
         <div id="intro">
