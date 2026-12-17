@@ -119,5 +119,7 @@ on a screen in the lab. Solo repo.
 - 2026-12-01: black and white (#fff/#333, from cyphy.life's CSS); truss at 35% and see-through. Icons rebuilt.
 - 2026-12-01: inverted to white on black (#000/#fff); icons rebuilt white-on-black.
 - 2026-12-01: light/dark toggle (both schemes pixel-identical to 97b1b98 / c965bd5 in the scene); both icon sets.
+- 2026-12-17: CPL logo rebuilt as vector strokes (`brand/cpl/`: SVG/PDF/PNGs + README; 4 px max deviation from the
+  30k raster); the header inlines it (`currentColor`: #000 light, #fff dark); `logos/cpl.png` removed.
 - Open: several dimensions are estimates (ALFRED plate and projector tilt, DJ gear, DJ table size and projector mount, OptiTrack truss height and camera count,
   GAME table, RODEO's top frame); hosting undecided; build warns over 500 kB (three.js).
