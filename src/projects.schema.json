@@ -28,7 +28,8 @@
         "required": ["type", "url"],
         "properties": {
           "type": { "enum": ["image", "video"] },
-          "url": { "type": "string", "pattern": "^(https://|media/)", "description": "https URL, or a file in public/media/" }
+          "url": { "type": "string", "pattern": "^(https://|media/)", "description": "https URL, or a file in public/media/" },
+          "poster": { "type": "string", "pattern": "^media/", "description": "Still shown until a video loads: a file in public/media/" }
         }
       },
       "robot": {

@@ -9,7 +9,7 @@ export type Project = {
   date?: string;
   blurb: string;
   links?: Partial<Record<LinkKind, Link>>;
-  media?: { type: 'image' | 'video'; url: string };
+  media?: { type: 'image' | 'video'; url: string; poster?: string };
   /** Where the project's robot stands. Without it the project is in the card cycle and list only. */
   robot?: {
     position: number[]; // [x, y, z] metres, the base of the robot
@@ -106,6 +106,7 @@ export function projectContent(p: Project, heading: 'h2' | 'h3', headingId?: str
     media.src = p.media.url;
     if (media instanceof HTMLVideoElement) {
       Object.assign(media, { muted: true, loop: true, autoplay: true, playsInline: true });
+      if (p.media.poster) media.poster = p.media.poster;
       media.setAttribute('aria-hidden', 'true');
     } else {
       media.alt = '';

@@ -234,8 +234,9 @@
       }
     },
     "media": {
-      "type": "image",
-      "url": "media/botzo.gif"
+      "type": "video",
+      "url": "media/botzo.mp4",
+      "poster": "media/botzo.jpg"
     },
     "robot": {
       "position": [
